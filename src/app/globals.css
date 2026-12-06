@@ -1,26 +1,85 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: dark;
+  --surface-canvas: #000000;
+  --surface-panel: rgba(16, 18, 22, 0.78);
+  --surface-panel-hover: rgba(28, 32, 38, 0.88);
+  --border-subtle: rgba(255, 255, 255, 0.22);
+  --text-primary: #f5f5f4;
+  --text-secondary: #d6d3d1;
+  --accent-maps: #1a73e8;
+  --accent-maps-hover: #1967d2;
+  --accent-earth: #c27838;
+  --focus-ring: #93c5fd;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+* {
+  box-sizing: border-box;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+:where(a:any-link, button):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+@media (forced-colors: active) {
+  .maps-panel {
+    border: 1px solid CanvasText;
+    background-color: Canvas;
+  }
+
+  .maps-btn-primary,
+  .maps-btn-secondary {
+    border: 1px solid ButtonText;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+.maps-panel {
+  background-color: var(--surface-panel);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--border-subtle);
+}
+
+.maps-btn-primary {
+  background-color: var(--accent-maps);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  transition: background-color 160ms ease, transform 160ms ease;
+}
+
+.maps-btn-primary:hover {
+  background-color: var(--accent-maps-hover);
+}
+
+.maps-btn-secondary {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.maps-btn-secondary:hover {
+  background-color: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.36);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .maps-btn-primary:active,
+  .maps-btn-secondary:active {
+    transform: scale(0.985);
+  }
 }
