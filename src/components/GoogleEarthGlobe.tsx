@@ -3,14 +3,16 @@
 import { useEffect, useRef } from "react";
 import {
   Map as LibreMap,
-  NavigationControl,
+  Marker as LibreMarker,
   Popup as LibrePopup,
+  setWorkerUrl,
   type GeoJSONSource,
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { renderTouristPin2D, renderTouristPinDataUrl } from "@/lib/touristPin2D";
 import type { PlaceItem } from "@/data/places";
 
-export type GlobeZoomLevel = "global" | "country" | "state" | "place";
+export type GlobeZoomLevel = "global" | "country" | "state" | "district" | "place";
 
 export interface GlobeTargetView {
   lat: number;
@@ -25,12 +27,17 @@ interface GoogleEarthGlobeProps {
   selectedPlace: PlaceItem | null;
   onSelectPlace: (place: PlaceItem) => void;
   isFormOpen?: boolean;
+  is3D?: boolean;
+  zoomStepRequest?: { dir: 1 | -1; ts: number } | null;
+  draggableCoords?: { lat: number; lng: number } | null;
+  onDraggablePinMoved?: (lat: number, lng: number) => void;
 }
 
 const ZOOM_LEVELS: Record<GlobeZoomLevel, number> = {
   global: 1.65,
   country: 4.6,
   state: 7.2,
+  district: 10.2,
   place: 15.2,
 };
 
@@ -63,18 +70,28 @@ export default function GoogleEarthGlobe({
   selectedPlace,
   onSelectPlace,
   isFormOpen = false,
+  is3D = true,
+  zoomStepRequest = null,
+  draggableCoords = null,
+  onDraggablePinMoved,
 }: GoogleEarthGlobeProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LibreMap | null>(null);
   const popupRef = useRef<LibrePopup | null>(null);
+  const draggableMarkerRef = useRef<LibreMarker | null>(null);
   const placesRef = useRef<PlaceItem[]>(places);
   const onSelectPlaceRef = useRef(onSelectPlace);
+  const onDraggablePinMovedRef = useRef(onDraggablePinMoved);
   const isUserInteractingRef = useRef(false);
   const allowAutoSpinRef = useRef(true);
 
   useEffect(() => {
     onSelectPlaceRef.current = onSelectPlace;
   }, [onSelectPlace]);
+
+  useEffect(() => {
+    onDraggablePinMovedRef.current = onDraggablePinMoved;
+  }, [onDraggablePinMoved]);
 
   useEffect(() => {
     placesRef.current = places;
@@ -96,6 +113,8 @@ export default function GoogleEarthGlobe({
     if (prefersReducedMotion) {
       allowAutoSpinRef.current = false;
     }
+
+    setWorkerUrl("/api/maplibre-worker");
 
     const map = new LibreMap({
       container,
@@ -148,7 +167,7 @@ export default function GoogleEarthGlobe({
             ],
             encoding: "terrarium",
             tileSize: 256,
-            maxzoom: 15,
+            maxzoom: 13,
           },
         },
         terrain: {
@@ -167,10 +186,16 @@ export default function GoogleEarthGlobe({
 
     mapRef.current = map;
 
-    map.addControl(
-      new NavigationControl({ visualizePitch: true }),
-      "bottom-right"
-    );
+    map.on("error", (event) => {
+      // Suppress transient raster/DEM tile network errors during rapid pan/zoom
+      const err = event.error as { status?: number; message?: string } | undefined;
+      if (err && (err.status === 0 || err.message?.includes("Failed to fetch"))) {
+        return;
+      }
+      if (err) {
+        console.warn("MapLibre warning:", err.message ?? err);
+      }
+    });
 
     const stopSpin = () => {
       isUserInteractingRef.current = true;
@@ -185,72 +210,59 @@ export default function GoogleEarthGlobe({
     map.on("mouseup", resumeSpinIfGlobal);
     map.on("touchend", resumeSpinIfGlobal);
 
-    map.on("load", () => {
+    map.on("load", async () => {
+      const pinImage = await renderTouristPin2D();
+      if (!map.hasImage("tourist-pin")) {
+        map.addImage("tourist-pin", pinImage, { pixelRatio: 2 });
+      }
+
       map.addSource("places-source", {
         type: "geojson",
         data: placesToGeoJson(placesRef.current),
       });
 
-      // Small, crisp pins that scale naturally with zoom like Google Earth
+      // 3D Tourist Pin (floral shirt, cap, neck camera, clear glass taper)
       map.addLayer({
-        id: "places-circles",
-        type: "circle",
-        source: "places-source",
-        paint: {
-          "circle-radius": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            1,
-            2.8,
-            5,
-            4.2,
-            10,
-            5.8,
-            15,
-            7.5,
-          ],
-          "circle-color": [
-            "match",
-            ["get", "category"],
-            "accommodation",
-            "#1a73e8",
-            "#d97706",
-          ],
-          "circle-stroke-width": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            1,
-            1,
-            10,
-            1.75,
-          ],
-          "circle-stroke-color": "#ffffff",
-          "circle-opacity": 0.95,
-        },
-      });
-
-      // Place labels appear & scale as you zoom in, matching Google Earth POIs
-      map.addLayer({
-        id: "places-labels",
+        id: "places-pins",
         type: "symbol",
         source: "places-source",
-        minzoom: 4,
         layout: {
-          "text-field": ["get", "name"],
+          "icon-image": "tourist-pin",
+          "icon-anchor": "bottom",
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+          "icon-size": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            1,
+            0.22,
+            5,
+            0.34,
+            10,
+            0.5,
+            15,
+            0.72,
+          ],
+          "text-field": [
+            "step",
+            ["zoom"],
+            "",
+            4.5,
+            ["get", "name"],
+          ],
           "text-size": [
             "interpolate",
             ["linear"],
             ["zoom"],
-            4,
+            4.5,
             10,
             10,
             12,
             15,
             13.5,
           ],
-          "text-offset": [0, 1.0],
+          "text-offset": [0, 0.35],
           "text-anchor": "top",
           "text-optional": true,
         },
@@ -261,14 +273,14 @@ export default function GoogleEarthGlobe({
         },
       });
 
-      map.on("mouseenter", "places-circles", () => {
+      map.on("mouseenter", "places-pins", () => {
         map.getCanvas().style.cursor = "pointer";
       });
-      map.on("mouseleave", "places-circles", () => {
+      map.on("mouseleave", "places-pins", () => {
         map.getCanvas().style.cursor = "";
       });
 
-      map.on("click", "places-circles", (e) => {
+      map.on("click", "places-pins", (e) => {
         const feature = e.features?.[0];
         if (!feature?.properties?.id) return;
         const found = placesRef.current.find(
@@ -306,6 +318,7 @@ export default function GoogleEarthGlobe({
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       popupRef.current?.remove();
+      draggableMarkerRef.current?.remove();
       map.remove();
       mapRef.current = null;
     };
@@ -355,7 +368,148 @@ export default function GoogleEarthGlobe({
     });
   }, [isFormOpen]);
 
-  // Show popup for selected place when zoomed in
+  // Toggle 3D tilt vs 2D top-down view
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.easeTo({
+      pitch: is3D ? (map.getZoom() >= 10 ? 58 : 25) : 0,
+      duration: 450,
+    });
+  }, [is3D]);
+
+  // Trigger smooth + / - zoom steps from custom circular controls
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !zoomStepRequest) return;
+    if (zoomStepRequest.dir > 0) {
+      map.zoomIn({ duration: 280 });
+    } else {
+      map.zoomOut({ duration: 280 });
+    }
+  }, [zoomStepRequest]);
+
+  // Interactive raise + Move button + drag-to-relocate marker for Add Place
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    draggableMarkerRef.current?.remove();
+    draggableMarkerRef.current = null;
+
+    if (!draggableCoords) return;
+
+    let cancelled = false;
+
+    async function mountDraggablePin() {
+      const dataUrl = await renderTouristPinDataUrl();
+      if (cancelled || !mapRef.current) return;
+
+      const wrapper = document.createElement("div");
+      wrapper.style.position = "relative";
+      wrapper.style.display = "flex";
+      wrapper.style.flexDirection = "column";
+      wrapper.style.alignItems = "center";
+      wrapper.style.userSelect = "none";
+
+      // "Move" button appearing on top when pin is clicked
+      const moveBtn = document.createElement("button");
+      moveBtn.type = "button";
+      moveBtn.textContent = "Move";
+      moveBtn.style.position = "absolute";
+      moveBtn.style.bottom = "calc(100% + 32px)";
+      moveBtn.style.padding = "5px 14px";
+      moveBtn.style.borderRadius = "9999px";
+      moveBtn.style.border = "1px solid rgba(255, 255, 255, 0.25)";
+      moveBtn.style.background = "rgba(0, 0, 0, 0.65)";
+      moveBtn.style.backdropFilter = "blur(16px)";
+      moveBtn.style.color = "#f5f5f4";
+      moveBtn.style.fontSize = "12px";
+      moveBtn.style.fontWeight = "600";
+      moveBtn.style.cursor = "pointer";
+      moveBtn.style.boxShadow = "0 8px 24px rgba(0, 0, 0, 0.5)";
+      moveBtn.style.display = "none";
+      moveBtn.style.whiteSpace = "nowrap";
+
+      const pinImg = document.createElement("img");
+      pinImg.src = dataUrl;
+      pinImg.alt = "Selected location pin";
+      pinImg.draggable = false;
+      pinImg.style.width = "52px";
+      pinImg.style.height = "70px";
+      pinImg.style.cursor = "pointer";
+      pinImg.style.transformOrigin = "bottom center";
+      pinImg.style.transition = "transform 200ms ease, filter 200ms ease";
+      pinImg.style.filter = "drop-shadow(0 4px 10px rgba(0,0,0,0.45))";
+
+      wrapper.appendChild(moveBtn);
+      wrapper.appendChild(pinImg);
+
+      const marker = new LibreMarker({
+        element: wrapper,
+        anchor: "bottom",
+        draggable: false,
+      })
+        .setLngLat([draggableCoords!.lng, draggableCoords!.lat])
+        .addTo(mapRef.current);
+
+      let isRaised = false;
+      let isDragArmed = false;
+
+      const setRaisedVisual = (raised: boolean) => {
+        isRaised = raised;
+        if (raised) {
+          pinImg.style.transform = "translateY(-10px) scale(1.18)";
+          pinImg.style.filter = "drop-shadow(0 14px 18px rgba(0,0,0,0.65))";
+          moveBtn.style.display = "block";
+        } else {
+          pinImg.style.transform = "translateY(0) scale(1)";
+          pinImg.style.filter = "drop-shadow(0 4px 10px rgba(0,0,0,0.45))";
+          moveBtn.style.display = "none";
+          moveBtn.textContent = "Move";
+        }
+      };
+
+      pinImg.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (isDragArmed) return;
+        setRaisedVisual(!isRaised);
+      });
+
+      moveBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        isDragArmed = true;
+        marker.setDraggable(true);
+        pinImg.style.cursor = "grab";
+        moveBtn.textContent = "Drag pin";
+      });
+
+      marker.on("dragstart", () => {
+        pinImg.style.cursor = "grabbing";
+      });
+
+      marker.on("dragend", () => {
+        const lngLat = marker.getLngLat();
+        isDragArmed = false;
+        marker.setDraggable(false);
+        pinImg.style.cursor = "pointer";
+        setRaisedVisual(false);
+        onDraggablePinMovedRef.current?.(lngLat.lat, lngLat.lng);
+      });
+
+      draggableMarkerRef.current = marker;
+    }
+
+    void mountDraggablePin();
+
+    return () => {
+      cancelled = true;
+      draggableMarkerRef.current?.remove();
+      draggableMarkerRef.current = null;
+    };
+  }, [draggableCoords]);
+
+  // Show popup for selected place above the pin with breathing space
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -363,25 +517,23 @@ export default function GoogleEarthGlobe({
     popupRef.current?.remove();
     if (!selectedPlace) return;
 
+    const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+      `${selectedPlace.name}, ${selectedPlace.city}, ${selectedPlace.country}`
+    )}`;
+
     const popupHtml = `
-      <div style="color:#111827;font-family:sans-serif;max-width:230px;padding:2px;">
-        <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:${
-          selectedPlace.category === "accommodation" ? "#1a73e8" : "#b45309"
-        };">
-          ${selectedPlace.category === "accommodation" ? "Accommodation" : "Tourist Place"}
-        </div>
-        <div style="font-size:14px;font-weight:700;margin-top:2px;">${selectedPlace.name}</div>
-        <div style="font-size:12px;color:#4b5563;margin-top:2px;">${selectedPlace.city}, ${selectedPlace.country}</div>
-        ${
-          selectedPlace.priceLabel
-            ? `<div style="font-size:12px;font-weight:600;margin-top:4px;color:#111827;">${selectedPlace.priceLabel}</div>`
-            : ""
-        }
-        <div style="font-size:12px;color:#374151;margin-top:4px;">${selectedPlace.description}</div>
-      </div>
+      <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" style="display:block;text-decoration:none;color:inherit;font-family:inherit;max-width:240px;cursor:pointer;">
+        <div style="font-size:14px;font-weight:700;color:#f5f5f4;line-height:1.3;">${selectedPlace.name}</div>
+        <div style="font-size:12px;color:#d6d3d1;margin-top:3px;">${selectedPlace.city}, ${selectedPlace.country}</div>
+        <div style="font-size:12px;color:#e7e5e4;margin-top:6px;line-height:1.45;">${selectedPlace.description}</div>
+      </a>
     `;
 
-    popupRef.current = new LibrePopup({ offset: 14 })
+    popupRef.current = new LibrePopup({
+      anchor: "bottom",
+      offset: [0, -92],
+      className: "glass-earth-popup",
+    })
       .setLngLat([selectedPlace.longitude, selectedPlace.latitude])
       .setHTML(popupHtml)
       .addTo(map);

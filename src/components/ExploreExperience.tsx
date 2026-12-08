@@ -8,22 +8,33 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  MapPin,
+  Minus,
+  Plus,
   RotateCcw,
 } from "lucide-react";
 import GoogleEarthGlobe, { type GlobeTargetView } from "./GoogleEarthGlobe";
 import { CURATED_PLACES, type PlaceItem } from "@/data/places";
 
 export default function ExploreExperience() {
-  // Start full-screen briefly on mount, then animate Globe to 50% left + floating form on right
+  // Start full-screen briefly on mount, then animate Globe to left + floating form on right
   const [isFormOpen, setIsFormOpen] = useState(false);
 
   const [countryCode, setCountryCode] = useState("");
   const [stateCode, setStateCode] = useState("");
 
-  const [places, setPlaces] = useState<PlaceItem[]>(CURATED_PLACES);
+  const [places, setPlaces] = useState<PlaceItem[]>(() =>
+    CURATED_PLACES.filter((p) => p.category === "tourist_place")
+  );
+  const [hasSearched, setHasSearched] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [selectedPlace, setSelectedPlace] = useState<PlaceItem | null>(null);
   const [targetView, setTargetView] = useState<GlobeTargetView | null>(null);
+  const [is3D, setIs3D] = useState(true);
+  const [zoomStepRequest, setZoomStepRequest] = useState<{
+    dir: 1 | -1;
+    ts: number;
+  } | null>(null);
 
   const allCountries = useMemo(() => Country.getAllCountries(), []);
   const statesForCountry = useMemo(
@@ -49,6 +60,7 @@ export default function ExploreExperience() {
   const handleExploreSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setIsLoading(true);
+    setHasSearched(true);
     setSelectedPlace(null);
 
     const selectedCountry = allCountries.find((c) => c.isoCode === countryCode);
@@ -138,7 +150,7 @@ export default function ExploreExperience() {
 
   return (
     <div className="relative flex h-dvh w-full overflow-hidden bg-black text-[#f5f5f4]">
-      {/* Full-screen Unified 3D Google Earth Globe (visible behind floating window too) */}
+      {/* Full-screen Unified 3D Google Earth Globe */}
       <div className="relative h-full w-full">
         <GoogleEarthGlobe
           places={places}
@@ -146,29 +158,58 @@ export default function ExploreExperience() {
           selectedPlace={selectedPlace}
           onSelectPlace={handleZoomToPlace}
           isFormOpen={isFormOpen}
+          is3D={is3D}
+          zoomStepRequest={zoomStepRequest}
         />
 
-        {/* Top-left Home link & Reset View */}
+        {/* Top-left Home link, 3D/2D circle, Zoom Out, + and - circles */}
         <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-wrap items-center justify-between gap-2 p-4">
           <div className="flex items-center gap-2">
             <Link
               href="/"
-              className="maps-panel pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-[#f5f5f4] shadow-lg transition-colors hover:bg-[rgba(28,32,38,0.9)]"
+              className="pointer-events-auto inline-flex h-11 items-center gap-2 px-2 py-2 text-xs font-semibold text-[#f5f5f4] transition-opacity hover:opacity-80"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span>Home</span>
             </Link>
 
+            <button
+              type="button"
+              onClick={() => setIs3D((prev) => !prev)}
+              aria-label={is3D ? "Switch to 2D view" : "Switch to 3D view"}
+              className="maps-panel pointer-events-auto inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-xs font-bold text-[#f5f5f4] shadow-lg transition-colors hover:bg-[rgba(28,32,38,0.9)]"
+            >
+              {is3D ? "3D" : "2D"}
+            </button>
+
             {selectedPlace && (
               <button
                 type="button"
                 onClick={handleResetGlobeView}
-                className="maps-panel pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-[#f5f5f4] shadow-lg transition-colors hover:bg-[rgba(28,32,38,0.9)]"
+                className="maps-panel pointer-events-auto inline-flex h-11 cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-[#f5f5f4] shadow-lg transition-colors hover:bg-[rgba(28,32,38,0.9)]"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Zoom Out</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setZoomStepRequest({ dir: 1, ts: Date.now() })}
+              aria-label="Zoom in"
+              className="maps-panel pointer-events-auto inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-[#f5f5f4] shadow-lg transition-colors hover:bg-[rgba(28,32,38,0.9)]"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setZoomStepRequest({ dir: -1, ts: Date.now() })}
+              aria-label="Zoom out"
+              className="maps-panel pointer-events-auto inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-[#f5f5f4] shadow-lg transition-colors hover:bg-[rgba(28,32,38,0.9)]"
+            >
+              <Minus className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
         </div>
       </div>
@@ -186,7 +227,7 @@ export default function ExploreExperience() {
         </button>
       )}
 
-      {/* Right: Floating Transparent Window (only Country, State, and Explore button) */}
+      {/* Right: Floating Transparent Window */}
       <aside
         aria-label="Explore destinations"
         aria-hidden={!isFormOpen}
@@ -194,14 +235,14 @@ export default function ExploreExperience() {
           isFormOpen ? "translate-x-0" : "translate-x-full"
         }`}
       >
-        <div className="pointer-events-auto relative w-full max-w-md rounded-3xl border border-white/20 bg-black/45 p-6 shadow-2xl backdrop-blur-xl sm:p-7">
+        <div className="pointer-events-auto relative flex max-h-[88dvh] w-full max-w-md flex-col rounded-3xl border border-white/20 bg-black/45 p-6 shadow-2xl backdrop-blur-xl sm:p-7">
           <div className="mb-4 flex justify-end">
             <button
               type="button"
               onClick={() => setIsFormOpen(false)}
               aria-label="Hide form and enlarge globe"
               aria-expanded={isFormOpen}
-              className="maps-btn-secondary inline-flex min-h-9 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium"
+              className="inline-flex min-h-9 items-center gap-1 px-1.5 py-1 text-xs font-medium text-[#d6d3d1] transition-colors hover:text-[#f5f5f4]"
             >
               <span>Hide</span>
               <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -275,6 +316,57 @@ export default function ExploreExperience() {
               </div>
             </form>
           </search>
+
+          {/* All Places Displayed Below */}
+          {hasSearched && (
+            <div
+              className="mt-4 flex-1 overflow-y-auto border-t border-white/15 pt-3 pr-1"
+              aria-live="polite"
+            >
+              <p className="mb-2 text-xs font-semibold text-[#d6d3d1]">
+                {places.length} {places.length === 1 ? "Place" : "Places"} Available
+              </p>
+
+              {places.length === 0 ? (
+                <p className="py-3 text-xs text-[#d6d3d1]">
+                  No places found for this selection.
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {places.map((place) => {
+                    const isSelected = selectedPlace?.id === place.id;
+                    return (
+                      <li key={place.id}>
+                        <button
+                          type="button"
+                          onClick={() => handleZoomToPlace(place)}
+                          className={`flex w-full cursor-pointer items-start justify-between gap-2 rounded-2xl border p-3 text-left transition-colors ${
+                            isSelected
+                              ? "border-[#1a73e8] bg-[#1a73e8]/20"
+                              : "border-white/15 bg-white/[0.04] hover:bg-white/[0.1]"
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold text-[#f5f5f4]">
+                              {place.name}
+                            </p>
+                            <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-[#d6d3d1]">
+                              <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              <span>
+                                {place.city}
+                                {place.state ? `, ${place.state}` : ""},{" "}
+                                {place.country}
+                              </span>
+                            </p>
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
       </aside>
     </div>

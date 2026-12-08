@@ -83,3 +83,32 @@ body {
     transform: scale(0.985);
   }
 }
+
+.glass-earth-popup .maplibregl-popup-content {
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 20px;
+  padding: 14px 16px;
+  color: #f5f5f4;
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.55);
+}
+
+.glass-earth-popup .maplibregl-popup-tip {
+  border-top-color: rgba(0, 0, 0, 0.5) !important;
+  border-bottom-color: rgba(0, 0, 0, 0.5) !important;
+}
+
+.glass-earth-popup .maplibregl-popup-close-button {
+  color: #d6d3d1;
+  font-size: 16px;
+  padding: 4px 8px;
+  right: 4px;
+  top: 4px;
+}
+
+.glass-earth-popup .maplibregl-popup-close-button:hover {
+  color: #f5f5f4;
+  background: transparent;
+}
