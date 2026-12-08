@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, Building2, Compass, MapPin, Plus, UserCheck } from "lucide-react";
 import EarthScene from "./EarthScene";
 import AddPlaceExperience from "./AddPlaceExperience";
@@ -9,8 +10,10 @@ import AddPlaceExperience from "./AddPlaceExperience";
 type AddStep = "home" | "choose" | "place" | "business" | "guide";
 
 export default function LandingExperience() {
+  const router = useRouter();
   const [isRotating, setIsRotating] = useState(true);
   const [step, setStep] = useState<AddStep>("home");
+  const [isSignedIn, setIsSignedIn] = useState<boolean | null>(null);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -21,8 +24,43 @@ export default function LandingExperience() {
       setIsRotating(!event.matches);
     };
     mediaQuery.addEventListener("change", handleChange);
+
+    fetch("/api/auth/session")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { user?: { email?: string } | null } | null) => {
+        setIsSignedIn(Boolean(data?.user?.email));
+      })
+      .catch(() => {
+        setIsSignedIn(false);
+      });
+
     return () => mediaQuery.removeEventListener("change", handleChange);
   }, []);
+
+  const handleAddClick = async () => {
+    if (isSignedIn === true) {
+      setStep("choose");
+      return;
+    }
+    if (isSignedIn === false) {
+      router.push("/profile");
+      return;
+    }
+    // If session check is still in flight, verify before allowing Add
+    try {
+      const res = await fetch("/api/auth/session");
+      const data = (await res.json()) as { user?: { email?: string } | null };
+      if (data.user?.email) {
+        setIsSignedIn(true);
+        setStep("choose");
+      } else {
+        setIsSignedIn(false);
+        router.push("/profile");
+      }
+    } catch {
+      router.push("/profile");
+    }
+  };
 
   if (step === "place") {
     return <AddPlaceExperience onBack={() => setStep("choose")} />;
@@ -50,8 +88,8 @@ export default function LandingExperience() {
 
             <button
               type="button"
-              onClick={() => setStep("choose")}
-              className="maps-btn-secondary inline-flex min-h-12 min-w-40 items-center justify-center gap-2.5 rounded-full px-7 py-3 text-sm font-semibold backdrop-blur-md shadow-lg"
+              onClick={handleAddClick}
+              className="maps-btn-secondary inline-flex min-h-12 min-w-40 cursor-pointer items-center justify-center gap-2.5 rounded-full px-7 py-3 text-sm font-semibold backdrop-blur-md shadow-lg"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               <span>Add</span>

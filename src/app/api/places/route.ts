@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { RowDataPacket } from "mysql2";
 import { getPool } from "@/lib/db";
+import { getSessionUser } from "@/lib/auth";
 import { CURATED_PLACES, PlaceCategory, PlaceItem } from "@/data/places";
 import { appendUserPlace, readUserPlaces } from "@/lib/userPlacesStore";
 
@@ -266,6 +267,14 @@ async function reverseGeocode(lat: number, lng: number): Promise<{
 
 export async function POST(request: NextRequest) {
   try {
+    const session = await getSessionUser();
+    if (!session) {
+      return NextResponse.json(
+        { ok: false, error: "Please sign in with Google to add a place." },
+        { status: 401 }
+      );
+    }
+
     const body = (await request.json()) as {
       name?: string;
       description?: string;
@@ -308,6 +317,7 @@ export async function POST(request: NextRequest) {
       longitude,
       description,
       rating: 4.8,
+      ownerEmail: session.email,
     };
 
     // Save to MySQL if configured/running
@@ -315,9 +325,19 @@ export async function POST(request: NextRequest) {
       const pool = getPool();
       await pool.query(
         `INSERT INTO listings
-          (title, slug, category, description, country, city, latitude, longitude, price_per_unit, currency, price_unit, host_name, rating, is_verified)
-         VALUES (?, ?, 'tourism_spot', ?, ?, ?, ?, ?, 0, 'USD', 'experience', 'Community Contributor', 4.80, 0)`,
-        [name, slug, description, geo.country, geo.city, latitude, longitude]
+          (title, slug, category, description, country, city, latitude, longitude, price_per_unit, currency, price_unit, host_name, host_contact, rating, is_verified)
+         VALUES (?, ?, 'tourism_spot', ?, ?, ?, ?, ?, 0, 'USD', 'experience', ?, ?, 4.80, 0)`,
+        [
+          name,
+          slug,
+          description,
+          geo.country,
+          geo.city,
+          latitude,
+          longitude,
+          session.name,
+          session.email,
+        ]
       );
     } catch {
       // Fallback to local JSON store below ensures persistence even without MySQL
