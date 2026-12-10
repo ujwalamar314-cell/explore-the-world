@@ -118,7 +118,7 @@ export default function GoogleEarthGlobe({
 
     const map = new LibreMap({
       container,
-      center: [15, 18],
+      center: [15, 4],
       zoom: ZOOM_LEVELS.global,
       pitch: 0,
       bearing: 0,
@@ -335,7 +335,7 @@ export default function GoogleEarthGlobe({
       ).matches;
       popupRef.current?.remove();
       map.flyTo({
-        center: [15, 18],
+        center: [15, 4],
         zoom: ZOOM_LEVELS.global,
         pitch: 0,
         bearing: 0,
@@ -368,12 +368,12 @@ export default function GoogleEarthGlobe({
     });
   }, [isFormOpen]);
 
-  // Toggle 3D tilt vs 2D top-down view
+  // Toggle 3D tilt vs 2D top-down view (keep pitch 0 at global zoom so Earth stays vertically centered)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     map.easeTo({
-      pitch: is3D ? (map.getZoom() >= 10 ? 58 : 25) : 0,
+      pitch: is3D && map.getZoom() >= 10 ? 58 : 0,
       duration: 450,
     });
   }, [is3D]);
@@ -517,12 +517,10 @@ export default function GoogleEarthGlobe({
     popupRef.current?.remove();
     if (!selectedPlace) return;
 
-    const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-      `${selectedPlace.name}, ${selectedPlace.city}, ${selectedPlace.country}`
-    )}`;
+    const placeDetailUrl = `/place/${encodeURIComponent(selectedPlace.id)}`;
 
     const popupHtml = `
-      <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" style="display:block;text-decoration:none;color:inherit;font-family:inherit;max-width:240px;cursor:pointer;">
+      <a href="${placeDetailUrl}" style="display:block;text-decoration:none;color:inherit;font-family:inherit;max-width:240px;cursor:pointer;">
         <div style="font-size:14px;font-weight:700;color:#f5f5f4;line-height:1.3;">${selectedPlace.name}</div>
         <div style="font-size:12px;color:#d6d3d1;margin-top:3px;">${selectedPlace.city}, ${selectedPlace.country}</div>
         <div style="font-size:12px;color:#e7e5e4;margin-top:6px;line-height:1.45;">${selectedPlace.description}</div>

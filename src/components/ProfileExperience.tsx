@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, LogOut, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, LogOut, Package, Pencil, Plus, Trash2 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
 
 interface ProfileItem {
@@ -13,9 +13,39 @@ interface ProfileItem {
   country: string;
 }
 
-type SectionKind = "place" | "business" | "guide";
+interface OrderItem {
+  id: string;
+  businessName: string;
+  productName: string;
+  quantity: number;
+  totalPrice: number;
+  status: string;
+  createdAt: string;
+}
 
-export default function ProfileExperience() {
+interface ProductItem {
+  id: string;
+  name: string;
+  price: number;
+  description: string;
+  imageUrl?: string;
+}
+
+type SectionKind = "place" | "business" | "guide";
+export type ProfileSection =
+  | "overview"
+  | "places"
+  | "businesses"
+  | "guides"
+  | "purchases";
+
+interface ProfileExperienceProps {
+  section?: ProfileSection;
+}
+
+export default function ProfileExperience({
+  section = "overview",
+}: ProfileExperienceProps) {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<SessionUser | null>(null);
   const [googleConfigured, setGoogleConfigured] = useState(true);
@@ -27,6 +57,7 @@ export default function ProfileExperience() {
   const [places, setPlaces] = useState<ProfileItem[]>([]);
   const [businesses, setBusinesses] = useState<ProfileItem[]>([]);
   const [guides, setGuides] = useState<ProfileItem[]>([]);
+  const [orders, setOrders] = useState<OrderItem[]>([]);
 
   const [editing, setEditing] = useState<{
     id: string;
@@ -36,19 +67,54 @@ export default function ProfileExperience() {
   } | null>(null);
   const [isMutating, setIsMutating] = useState(false);
 
+  // Business Product Manager state
+  const [managingBiz, setManagingBiz] = useState<ProfileItem | null>(null);
+  const [bizProducts, setBizProducts] = useState<ProductItem[]>([]);
+  const [loadingProducts, setLoadingProducts] = useState(false);
+
+  const [newProdName, setNewProdName] = useState("");
+  const [newProdPrice, setNewProdPrice] = useState("");
+  const [newProdDesc, setNewProdDesc] = useState("");
+  const [newProdImg, setNewProdImg] = useState<string | null>(null);
+  const [fileInputKey, setFileInputKey] = useState(0);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [prodMsg, setProdMsg] = useState<string | null>(null);
+
+  const [editingProd, setEditingProd] = useState<{
+    id: string;
+    name: string;
+    price: string;
+    description: string;
+  } | null>(null);
+
   const loadEntries = useCallback(async () => {
-    const res = await fetch("/api/profile/entries");
-    if (!res.ok) return;
-    const data = (await res.json()) as {
-      ok: boolean;
-      places?: ProfileItem[];
-      businesses?: ProfileItem[];
-      guides?: ProfileItem[];
-    };
-    if (data.ok) {
-      setPlaces(data.places ?? []);
-      setBusinesses(data.businesses ?? []);
-      setGuides(data.guides ?? []);
+    const [entriesRes, ordersRes] = await Promise.all([
+      fetch("/api/profile/entries"),
+      fetch("/api/orders"),
+    ]);
+
+    if (entriesRes.ok) {
+      const data = (await entriesRes.json()) as {
+        ok: boolean;
+        places?: ProfileItem[];
+        businesses?: ProfileItem[];
+        guides?: ProfileItem[];
+      };
+      if (data.ok) {
+        setPlaces(data.places ?? []);
+        setBusinesses(data.businesses ?? []);
+        setGuides(data.guides ?? []);
+      }
+    }
+
+    if (ordersRes.ok) {
+      const oData = (await ordersRes.json()) as {
+        ok: boolean;
+        orders?: OrderItem[];
+      };
+      if (oData.ok) {
+        setOrders(oData.orders ?? []);
+      }
     }
   }, []);
 
@@ -75,6 +141,28 @@ export default function ProfileExperience() {
   useEffect(() => {
     void loadSession();
   }, [loadSession]);
+
+  const loadProductsForBiz = useCallback(async (businessId: string) => {
+    setLoadingProducts(true);
+    try {
+      const res = await fetch(
+        `/api/businesses/products?businessId=${encodeURIComponent(businessId)}`
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { products?: ProductItem[] };
+        setBizProducts(data.products ?? []);
+      }
+    } finally {
+      setLoadingProducts(false);
+    }
+  }, []);
+
+  const handleOpenProducts = (biz: ProfileItem) => {
+    setManagingBiz(biz);
+    setProdMsg(null);
+    setEditingProd(null);
+    void loadProductsForBiz(biz.id);
+  };
 
   const handleDevSignIn = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -103,6 +191,8 @@ export default function ProfileExperience() {
     setPlaces([]);
     setBusinesses([]);
     setGuides([]);
+    setOrders([]);
+    setManagingBiz(null);
   };
 
   const handleSaveEdit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -148,22 +238,124 @@ export default function ProfileExperience() {
     }
   };
 
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setProdMsg(null);
+    setUploadingPhoto(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/uploads", { method: "POST", body: fd });
+      const data = (await res.json()) as { ok: boolean; url?: string; error?: string };
+      if (!res.ok || !data.ok || !data.url) {
+        setProdMsg(data.error ?? "Photo upload failed.");
+        return;
+      }
+      setNewProdImg(data.url);
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleClearProductForm = () => {
+    setNewProdName("");
+    setNewProdPrice("");
+    setNewProdDesc("");
+    setNewProdImg(null);
+    setProdMsg(null);
+    setFileInputKey((k) => k + 1);
+  };
+
+  const handleAddProduct = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!managingBiz) return;
+    setProdMsg(null);
+    setIsMutating(true);
+    try {
+      const res = await fetch("/api/businesses/products", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          businessId: managingBiz.id,
+          name: newProdName,
+          price: Number(newProdPrice || 0),
+          description: newProdDesc,
+          imageUrl: newProdImg ?? undefined,
+        }),
+      });
+      const data = (await res.json()) as { ok: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setProdMsg(data.error ?? "Could not add product.");
+        return;
+      }
+      setNewProdName("");
+      setNewProdPrice("");
+      setNewProdDesc("");
+      setNewProdImg(null);
+      setFileInputKey((k) => k + 1);
+      setProdMsg("Product added.");
+      await loadProductsForBiz(managingBiz.id);
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const handleSaveProductEdit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!managingBiz || !editingProd) return;
+    setIsMutating(true);
+    try {
+      const res = await fetch("/api/businesses/products", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          businessId: managingBiz.id,
+          productId: editingProd.id,
+          name: editingProd.name,
+          price: Number(editingProd.price || 0),
+          description: editingProd.description,
+        }),
+      });
+      if (res.ok) {
+        setEditingProd(null);
+        await loadProductsForBiz(managingBiz.id);
+      }
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const handleDeleteProduct = async (productId: string) => {
+    if (!managingBiz) return;
+    setIsMutating(true);
+    try {
+      const res = await fetch(
+        `/api/businesses/products?businessId=${encodeURIComponent(
+          managingBiz.id
+        )}&productId=${encodeURIComponent(productId)}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        await loadProductsForBiz(managingBiz.id);
+      }
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
   const renderSection = (
     title: string,
     items: ProfileItem[],
     kind: SectionKind
   ) => (
-    <section className="rounded-3xl border border-white/20 bg-black/45 p-5 backdrop-blur-xl sm:p-6">
-      <h2 className="text-sm font-semibold uppercase tracking-wider text-[#d6d3d1]">
-        {title} ({items.length})
-      </h2>
-
+    <section className="py-2">
       {items.length === 0 ? (
-        <p className="mt-3 text-xs text-[#a8a29e]">
+        <p className="py-4 text-center text-xs text-[#a8a29e]">
           No {title.toLowerCase()} added yet.
         </p>
       ) : (
-        <ul className="mt-3 space-y-3">
+        <ul className="space-y-3">
           {items.map((item) => {
             const isEditingThis =
               editing?.id === item.id && editing?.kind === kind;
@@ -229,6 +421,16 @@ export default function ProfileExperience() {
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1.5">
+                      {kind === "business" && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenProducts(item)}
+                          className="maps-btn-secondary inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold"
+                        >
+                          <Package className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Products</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() =>
@@ -266,13 +468,62 @@ export default function ProfileExperience() {
 
   return (
     <main className="relative min-h-dvh w-full bg-black px-4 py-6 text-[#f5f5f4] sm:px-6">
-      <Link
-        href="/"
-        className="fixed left-5 top-4 z-30 inline-flex h-10 items-center gap-2 text-xs font-semibold text-[#f5f5f4] transition-opacity hover:opacity-80"
-      >
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        <span>Home</span>
-      </Link>
+      {/* Top-left horizontal bar: Home + Profile sub-pages at the same level with equal spacing */}
+      <div className="fixed left-5 right-16 top-4 z-30 flex flex-wrap items-center gap-6">
+        <Link
+          href="/"
+          className="inline-flex h-10 items-center gap-2 text-xs font-semibold text-[#f5f5f4] transition-opacity hover:opacity-80"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <span>Home</span>
+        </Link>
+
+        {!loading && user && (
+          <nav aria-label="Profile pages" className="flex flex-wrap items-center gap-6">
+            {(
+              [
+                { id: "overview", href: "/profile", label: "Profile" },
+                {
+                  id: "places",
+                  href: "/profile/places",
+                  label: `Places (${places.length})`,
+                },
+                {
+                  id: "businesses",
+                  href: "/profile/businesses",
+                  label: `Businesses (${businesses.length})`,
+                },
+                {
+                  id: "guides",
+                  href: "/profile/guides",
+                  label: `Guides (${guides.length})`,
+                },
+                {
+                  id: "purchases",
+                  href: "/profile/purchases",
+                  label: `Purchases (${orders.length})`,
+                },
+              ] as const
+            ).map((navItem) => {
+              const isCurrent = section === navItem.id;
+              return (
+                <Link
+                  key={navItem.id}
+                  href={navItem.href}
+                  aria-current={isCurrent ? "page" : undefined}
+                  className={`inline-flex h-10 items-center text-xs transition-colors ${
+                    isCurrent
+                      ? "font-semibold text-[#f5f5f4]"
+                      : "font-medium text-[#a8a29e] hover:text-[#f5f5f4]"
+                  }`}
+                >
+                  {navItem.label}
+                </Link>
+              );
+            })}
+          </nav>
+        )}
+      </div>
 
       {loading ? (
         <div className="flex min-h-[calc(100dvh-3rem)] items-center justify-center text-sm text-[#d6d3d1]">
@@ -335,28 +586,307 @@ export default function ProfileExperience() {
           </div>
         </div>
       ) : (
-        <div className="mx-auto max-w-2xl space-y-6 pt-14">
-          {/* User Name & Email */}
-          <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-white/20 bg-black/45 p-6 backdrop-blur-xl">
-            <div>
-              <h1 className="text-xl font-bold text-[#f5f5f4]">{user.name}</h1>
-              <p className="mt-0.5 text-sm text-[#d6d3d1]">{user.email}</p>
-            </div>
+        <div className="mx-auto max-w-4xl space-y-5 pt-16">
+          {/* Main content for the selected profile route */}
+          <div className="space-y-5">
+            {section === "overview" && (
+              <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-white/20 bg-black/45 p-6 backdrop-blur-xl">
+                <div>
+                  <h1 className="text-xl font-bold text-[#f5f5f4]">
+                    {user.name}
+                  </h1>
+                  <p className="mt-0.5 text-sm text-[#d6d3d1]">{user.email}</p>
+                </div>
 
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="maps-btn-secondary inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold"
-            >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Sign Out</span>
-            </button>
-          </section>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="maps-btn-secondary inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Sign Out</span>
+                </button>
+              </section>
+            )}
 
-          {/* Added Places, Businesses, and Guides */}
-          {renderSection("Added Places", places, "place")}
-          {renderSection("Added Businesses", businesses, "business")}
-          {renderSection("Added Guides", guides, "guide")}
+            {section === "places" && renderSection("Places", places, "place")}
+
+            {section === "businesses" &&
+              !managingBiz &&
+              renderSection("Businesses", businesses, "business")}
+
+            {section === "businesses" && managingBiz && (
+              <section className="space-y-5 py-2">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setManagingBiz(null)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[#d6d3d1] hover:text-[#f5f5f4]"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Back to Businesses</span>
+                  </button>
+                  <span className="text-xs font-semibold text-[#93c5fd]">
+                    {managingBiz.name}
+                  </span>
+                </div>
+
+                {/* Add Product Form */}
+                <form
+                  onSubmit={handleAddProduct}
+                  className="space-y-3 rounded-2xl border border-white/15 bg-white/[0.03] p-5"
+                >
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#d6d3d1]">
+                    Add Product
+                  </p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      placeholder="Product / Room name"
+                      value={newProdName}
+                      onChange={(e) => setNewProdName(e.target.value)}
+                      required
+                      className="min-h-10 rounded-xl border border-white/20 bg-black/60 px-3 py-2 text-sm text-[#f5f5f4]"
+                    />
+                    <input
+                      type="number"
+                      step="0.01"
+                      placeholder="Price"
+                      value={newProdPrice}
+                      onChange={(e) => setNewProdPrice(e.target.value)}
+                      required
+                      className="min-h-10 rounded-xl border border-white/20 bg-black/60 px-3 py-2 text-sm text-[#f5f5f4]"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Short description"
+                    value={newProdDesc}
+                    onChange={(e) => setNewProdDesc(e.target.value)}
+                    className="min-h-10 w-full rounded-xl border border-white/20 bg-black/60 px-3 py-2 text-sm text-[#f5f5f4]"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <input
+                      key={fileInputKey}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handlePhotoUpload}
+                      className="text-xs text-[#d6d3d1] file:mr-3 file:cursor-pointer file:rounded-full file:border-0 file:bg-white/15 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#f5f5f4]"
+                    />
+                    <div className="flex items-center gap-2">
+                      {(newProdName || newProdPrice || newProdDesc || newProdImg) && (
+                        <button
+                          type="button"
+                          onClick={handleClearProductForm}
+                          className="maps-btn-secondary inline-flex min-h-10 cursor-pointer items-center rounded-full px-4 py-2 text-xs font-semibold"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={isMutating || uploadingPhoto}
+                        className="maps-btn-primary inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold disabled:opacity-60"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          {uploadingPhoto ? "Uploading..." : "Add Product"}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                  {newProdImg && (
+                    <img
+                      src={newProdImg}
+                      alt="Preview"
+                      className="h-16 w-16 rounded-xl border border-white/20 object-cover"
+                    />
+                  )}
+                  {prodMsg && <p className="text-xs text-[#93c5fd]">{prodMsg}</p>}
+                </form>
+
+                {/* Manage Added Products */}
+                <div>
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[#d6d3d1]">
+                    Added Products ({bizProducts.length})
+                  </h2>
+                  {loadingProducts ? (
+                    <p className="py-4 text-xs text-[#d6d3d1]">
+                      Loading products...
+                    </p>
+                  ) : bizProducts.length === 0 ? (
+                    <p className="py-4 text-xs text-[#a8a29e]">
+                      No products added yet.
+                    </p>
+                  ) : (
+                    <ul className="mt-3 space-y-2.5">
+                      {bizProducts.map((prod) => {
+                        const isEditingThis = editingProd?.id === prod.id;
+                        return (
+                          <li
+                            key={prod.id}
+                            className="rounded-2xl border border-white/15 bg-white/[0.04] p-3.5"
+                          >
+                            {isEditingThis && editingProd ? (
+                              <form
+                                onSubmit={handleSaveProductEdit}
+                                className="space-y-2.5"
+                              >
+                                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                                  <input
+                                    type="text"
+                                    value={editingProd.name}
+                                    onChange={(e) =>
+                                      setEditingProd({
+                                        ...editingProd,
+                                        name: e.target.value,
+                                      })
+                                    }
+                                    required
+                                    className="min-h-9 rounded-xl border border-white/20 bg-black/60 px-3 py-1.5 text-sm text-[#f5f5f4]"
+                                  />
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    value={editingProd.price}
+                                    onChange={(e) =>
+                                      setEditingProd({
+                                        ...editingProd,
+                                        price: e.target.value,
+                                      })
+                                    }
+                                    required
+                                    className="min-h-9 rounded-xl border border-white/20 bg-black/60 px-3 py-1.5 text-sm text-[#f5f5f4]"
+                                  />
+                                </div>
+                                <input
+                                  type="text"
+                                  value={editingProd.description}
+                                  onChange={(e) =>
+                                    setEditingProd({
+                                      ...editingProd,
+                                      description: e.target.value,
+                                    })
+                                  }
+                                  className="min-h-9 w-full rounded-xl border border-white/20 bg-black/60 px-3 py-1.5 text-sm text-[#f5f5f4]"
+                                />
+                                <div className="flex justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingProd(null)}
+                                    className="maps-btn-secondary min-h-8 cursor-pointer rounded-full px-3 py-1 text-xs"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="submit"
+                                    disabled={isMutating}
+                                    className="maps-btn-primary min-h-8 cursor-pointer rounded-full px-3 py-1 text-xs font-semibold"
+                                  >
+                                    Save
+                                  </button>
+                                </div>
+                              </form>
+                            ) : (
+                              <div className="flex items-center justify-between gap-3">
+                                <div className="flex min-w-0 items-center gap-3">
+                                  {prod.imageUrl && (
+                                    <img
+                                      src={prod.imageUrl}
+                                      alt={prod.name}
+                                      className="h-12 w-12 shrink-0 rounded-xl object-cover"
+                                    />
+                                  )}
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-semibold text-[#f5f5f4]">
+                                      {prod.name}
+                                    </p>
+                                    <p className="text-xs font-semibold text-[#93c5fd]">
+                                      ${prod.price.toFixed(2)}
+                                    </p>
+                                    {prod.description && (
+                                      <p className="truncate text-xs text-[#d6d3d1]">
+                                        {prod.description}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEditingProd({
+                                        id: prod.id,
+                                        name: prod.name,
+                                        price: String(prod.price),
+                                        description: prod.description,
+                                      })
+                                    }
+                                    aria-label={`Edit ${prod.name}`}
+                                    className="maps-btn-secondary inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteProduct(prod.id)}
+                                    disabled={isMutating}
+                                    aria-label={`Delete ${prod.name}`}
+                                    className="maps-btn-secondary inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#fca5a5]"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {section === "guides" && renderSection("Guides", guides, "guide")}
+
+            {section === "purchases" && (
+              <section className="py-2">
+                {orders.length === 0 ? (
+                  <p className="py-4 text-center text-xs text-[#a8a29e]">
+                    No purchases or bookings yet.
+                  </p>
+                ) : (
+                  <ul className="space-y-2.5">
+                    {orders.map((ord) => (
+                      <li
+                        key={ord.id}
+                        className="flex items-center justify-between gap-3 rounded-2xl border border-white/15 bg-white/[0.04] p-4 text-xs"
+                      >
+                        <div>
+                          <p className="text-sm font-semibold text-[#f5f5f4]">
+                            {ord.productName}
+                          </p>
+                          <p className="mt-0.5 text-[#d6d3d1]">
+                            {ord.businessName} · Qty {ord.quantity}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="font-semibold text-[#93c5fd]">
+                            ${ord.totalPrice.toFixed(2)}
+                          </p>
+                          <p className="mt-0.5 text-[10px] uppercase tracking-wider text-[#a8a29e]">
+                            {ord.status}
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+          </div>
         </div>
       )}
     </main>

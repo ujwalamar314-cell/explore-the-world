@@ -52,3 +52,33 @@ CREATE TABLE IF NOT EXISTS bookings (
     FOREIGN KEY (listing_id) REFERENCES listings(id)
     ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS business_products (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  business_id VARCHAR(80) NOT NULL,
+  name VARCHAR(180) NOT NULL,
+  price DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+  description TEXT DEFAULT NULL,
+  image_url VARCHAR(500) DEFAULT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_business_products_biz (business_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS orders (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  buyer_email VARCHAR(180) NOT NULL,
+  buyer_name VARCHAR(120) NOT NULL,
+  business_id VARCHAR(80) NOT NULL,
+  business_name VARCHAR(180) NOT NULL,
+  product_id VARCHAR(80) NOT NULL,
+  product_name VARCHAR(180) NOT NULL,
+  quantity SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+  unit_price DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+  total_price DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+  status ENUM('confirmed', 'cancelled') NOT NULL DEFAULT 'confirmed',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_orders_buyer (buyer_email),
+  KEY idx_orders_business (business_id)
+) ENGINE=InnoDB;

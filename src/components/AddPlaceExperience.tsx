@@ -284,7 +284,7 @@ export default function AddPlaceExperience({ onBack }: AddPlaceExperienceProps) 
             type="button"
             onClick={() => setIs3D((prev) => !prev)}
             aria-label={is3D ? "Switch to 2D view" : "Switch to 3D view"}
-            className="maps-panel pointer-events-auto inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-xs font-bold text-[#f5f5f4] shadow-lg transition-colors hover:bg-[rgba(28,32,38,0.9)]"
+            className="pointer-events-auto inline-flex h-11 w-11 cursor-pointer items-center justify-center text-xs font-bold text-[#f5f5f4] transition-opacity hover:opacity-75"
           >
             {is3D ? "3D" : "2D"}
           </button>
@@ -300,7 +300,7 @@ export default function AddPlaceExperience({ onBack }: AddPlaceExperienceProps) 
                   timestamp: Date.now(),
                 })
               }
-              className="maps-panel pointer-events-auto inline-flex h-11 cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-[#f5f5f4] shadow-lg transition-colors hover:bg-[rgba(28,32,38,0.9)]"
+              className="pointer-events-auto inline-flex h-11 cursor-pointer items-center gap-2 px-2 py-2 text-xs font-semibold text-[#f5f5f4] transition-opacity hover:opacity-75"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Zoom Out</span>
@@ -311,7 +311,7 @@ export default function AddPlaceExperience({ onBack }: AddPlaceExperienceProps) 
             type="button"
             onClick={() => setZoomStepRequest({ dir: 1, ts: Date.now() })}
             aria-label="Zoom in"
-            className="maps-panel pointer-events-auto inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-[#f5f5f4] shadow-lg transition-colors hover:bg-[rgba(28,32,38,0.9)]"
+            className="pointer-events-auto inline-flex h-11 w-11 cursor-pointer items-center justify-center text-[#f5f5f4] transition-opacity hover:opacity-75"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -320,7 +320,7 @@ export default function AddPlaceExperience({ onBack }: AddPlaceExperienceProps) 
             type="button"
             onClick={() => setZoomStepRequest({ dir: -1, ts: Date.now() })}
             aria-label="Zoom out"
-            className="maps-panel pointer-events-auto inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-[#f5f5f4] shadow-lg transition-colors hover:bg-[rgba(28,32,38,0.9)]"
+            className="pointer-events-auto inline-flex h-11 w-11 cursor-pointer items-center justify-center text-[#f5f5f4] transition-opacity hover:opacity-75"
           >
             <Minus className="h-4 w-4" aria-hidden="true" />
           </button>

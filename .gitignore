@@ -43,3 +43,7 @@ next-env.d.ts
 # large source blend file
 *.blend
 *.blend1
+
+# user uploaded product photos
+/public/uploads/
+

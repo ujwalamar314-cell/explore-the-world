@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Building2, Compass, MapPin, Plus, UserCheck } from "lucide-react";
 import EarthScene from "./EarthScene";
 import AddPlaceExperience from "./AddPlaceExperience";
+import AddBusinessExperience from "./AddBusinessExperience";
 
 type AddStep = "home" | "choose" | "place" | "business" | "guide";
 
@@ -64,6 +65,10 @@ export default function LandingExperience() {
 
   if (step === "place") {
     return <AddPlaceExperience onBack={() => setStep("choose")} />;
+  }
+
+  if (step === "business") {
+    return <AddBusinessExperience onBack={() => setStep("choose")} />;
   }
 
   return (
@@ -143,7 +148,7 @@ export default function LandingExperience() {
           </div>
         )}
 
-        {(step === "business" || step === "guide") && (
+        {step === "guide" && (
           <div className="pointer-events-auto w-full max-w-md rounded-3xl border border-white/20 bg-black/45 p-6 text-center shadow-2xl backdrop-blur-xl sm:p-7">
             <div className="mb-3 flex justify-start">
               <button
@@ -157,12 +162,10 @@ export default function LandingExperience() {
             </div>
 
             <h2 className="text-xl font-bold tracking-tight text-[#f5f5f4]">
-              {step === "business" ? "Add Business" : "Register as a Guide"}
+              Register as a Guide
             </h2>
             <p className="mt-2 text-sm text-[#d6d3d1]">
-              {step === "business"
-                ? "Add a homestay or cultural business on this same page."
-                : "Register as a local tour guide on this same page."}
+              Register as a local tour guide on this same page.
             </p>
           </div>
         )}

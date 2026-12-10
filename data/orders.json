@@ -1,0 +1,16 @@
+[
+  {
+    "id": "ord-1796913669103",
+    "buyerEmail": "sanjaysrgr314@gmail.com",
+    "buyerName": "Sanjay",
+    "businessId": "biz-1796907484932",
+    "businessName": "Amar textiles",
+    "productId": "prod-1796909666597",
+    "productName": "Saree",
+    "quantity": 1,
+    "unitPrice": 3000,
+    "totalPrice": 3000,
+    "status": "confirmed",
+    "createdAt": "2026-12-10T14:41:09.104Z"
+  }
+]
