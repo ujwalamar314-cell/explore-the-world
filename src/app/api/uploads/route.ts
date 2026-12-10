@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { put } from "@vercel/blob";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 
@@ -43,8 +44,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const bytes = Buffer.from(await file.arrayBuffer());
     const fileName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+
+    // Use Vercel Blob in production when BLOB_READ_WRITE_TOKEN is configured
+    if (process.env.BLOB_READ_WRITE_TOKEN?.trim()) {
+      const blob = await put(`products/${fileName}`, file, {
+        access: "public",
+        contentType: file.type,
+      });
+      return NextResponse.json({ ok: true, url: blob.url }, { status: 201 });
+    }
+
+    // Local dev fallback: save under public/uploads/products
+    const bytes = Buffer.from(await file.arrayBuffer());
     const uploadDir = path.join(process.cwd(), "public", "uploads", "products");
     await mkdir(uploadDir, { recursive: true });
     await writeFile(path.join(uploadDir, fileName), bytes);
