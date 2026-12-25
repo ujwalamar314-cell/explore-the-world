@@ -43,6 +43,59 @@ export default function ExploreExperience() {
   );
 
   useEffect(() => {
+    const requestedPlaceId = new URLSearchParams(window.location.search).get(
+      "placeId"
+    );
+
+    if (requestedPlaceId) {
+      Promise.all([
+        fetch("/api/places").then((res) => (res.ok ? res.json() : null)),
+        fetch(`/api/places/${encodeURIComponent(requestedPlaceId)}`).then((res) =>
+          res.ok ? res.json() : null
+        ),
+      ])
+        .then(
+          ([allData, singleData]: [
+            { places?: PlaceItem[] } | null,
+            { place?: PlaceItem } | null
+          ]) => {
+            const allPlaces = allData?.places ?? [];
+            const singlePlace = singleData?.place ?? null;
+            const match =
+              allPlaces.find((p) => p.id === requestedPlaceId) ??
+              (singlePlace
+                ? allPlaces.find(
+                    (p) =>
+                      p.name.toLowerCase() === singlePlace.name.toLowerCase() &&
+                      p.city.toLowerCase() === singlePlace.city.toLowerCase()
+                  ) ?? singlePlace
+                : null);
+
+            if (match) {
+              const list = allPlaces.some((p) => p.id === match.id)
+                ? allPlaces
+                : [match, ...allPlaces];
+              setPlaces(list);
+              setHasSearched(true);
+              setIsFormOpen(false);
+              setSelectedPlace(match);
+              setTargetView({
+                lat: match.latitude,
+                lng: match.longitude,
+                zoom: "place",
+                timestamp: Date.now(),
+              });
+            } else {
+              setIsFormOpen(true);
+            }
+          }
+        )
+        .catch(() => {
+          setIsFormOpen(true);
+        });
+      return;
+    }
+
     const timer = window.setTimeout(() => {
       setIsFormOpen(true);
     }, 60);

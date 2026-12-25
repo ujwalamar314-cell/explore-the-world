@@ -2,8 +2,21 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, LogOut, Package, Pencil, Plus, Trash2 } from "lucide-react";
+import * as XLSX from "xlsx";
+import {
+  ArrowLeft,
+  Download,
+  FileSpreadsheet,
+  ImagePlus,
+  LogOut,
+  MapPin,
+  Package,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
+import { formatPrice } from "@/lib/currency";
 
 interface ProfileItem {
   id: string;
@@ -80,6 +93,8 @@ export default function ProfileExperience({
   const [fileInputKey, setFileInputKey] = useState(0);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [prodMsg, setProdMsg] = useState<string | null>(null);
+  const [isImportingExcel, setIsImportingExcel] = useState(false);
+  const [uploadingProdId, setUploadingProdId] = useState<string | null>(null);
 
   const [editingProd, setEditingProd] = useState<{
     id: string;
@@ -268,6 +283,157 @@ export default function ProfileExperience({
     setFileInputKey((k) => k + 1);
   };
 
+  const ALLOWED_PHOTO_TYPES = new Set([
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "image/avif",
+  ]);
+  const ALLOWED_PHOTO_EXT = /\.(jpe?g|png|webp|gif|avif)$/i;
+
+  const isValidPhotoFile = (file: File) =>
+    ALLOWED_PHOTO_TYPES.has(file.type) && ALLOWED_PHOTO_EXT.test(file.name);
+
+  const handleDownloadExcelTemplate = () => {
+    const ws = XLSX.utils.aoa_to_sheet([["name", "price", "description"]]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Products");
+    XLSX.writeFile(wb, "products-template.xlsx");
+  };
+
+  const handleExcelImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !managingBiz) return;
+
+    setProdMsg(null);
+    setIsImportingExcel(true);
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array" });
+      const firstSheet = wb.SheetNames[0];
+      if (!firstSheet) {
+        setProdMsg("Excel file is empty.");
+        return;
+      }
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
+        wb.Sheets[firstSheet],
+        { defval: "" }
+      );
+
+      let addedCount = 0;
+      for (const row of rows) {
+        const normalized: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(row)) {
+          normalized[k.trim().toLowerCase()] = v;
+        }
+        const rawName =
+          normalized["name"] ??
+          normalized["product name"] ??
+          normalized["product"] ??
+          normalized["title"] ??
+          "";
+        const name = String(rawName).trim();
+        if (!name) continue;
+
+        const priceKey = Object.keys(normalized).find(
+          (k) =>
+            k === "price" ||
+            k.includes("price") ||
+            k.includes("cost") ||
+            k.includes("rate") ||
+            k.includes("amount")
+        );
+        const rawPrice = priceKey ? normalized[priceKey] : 0;
+        const cleanedPrice =
+          typeof rawPrice === "number"
+            ? rawPrice
+            : Number(String(rawPrice).replace(/[^0-9.-]/g, ""));
+        const price = Number.isFinite(cleanedPrice) ? cleanedPrice : 0;
+
+        const description = String(
+          normalized["description"] ?? normalized["desc"] ?? ""
+        ).trim();
+
+        const res = await fetch("/api/businesses/products", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            businessId: managingBiz.id,
+            name,
+            price,
+            description,
+          }),
+        });
+        if (res.ok) addedCount += 1;
+      }
+
+      if (addedCount === 0) {
+        setProdMsg("No valid rows found in Excel file.");
+      } else {
+        setProdMsg(`Imported ${addedCount} product(s) from Excel.`);
+        await loadProductsForBiz(managingBiz.id);
+      }
+    } catch {
+      setProdMsg("Could not read Excel file. Please use .xlsx, .xls, or .csv.");
+    } finally {
+      setIsImportingExcel(false);
+    }
+  };
+
+  const handleItemPhotosUpload = async (
+    productId: string,
+    files: FileList | null
+  ) => {
+    if (!files || files.length === 0 || !managingBiz) return;
+    const fileArray = Array.from(files);
+
+    if (fileArray.some((f) => !isValidPhotoFile(f))) {
+      setProdMsg(
+        "Only photo files (JPG, PNG, WebP, GIF, AVIF) are allowed."
+      );
+      return;
+    }
+
+    setProdMsg(null);
+    setUploadingProdId(productId);
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of fileArray) {
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await fetch("/api/uploads", { method: "POST", body: fd });
+        const data = (await res.json()) as {
+          ok: boolean;
+          url?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.ok || !data.url) {
+          setProdMsg(data.error ?? "Photo upload failed.");
+          return;
+        }
+        uploadedUrls.push(data.url);
+      }
+
+      if (uploadedUrls.length > 0) {
+        await fetch("/api/businesses/products", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            businessId: managingBiz.id,
+            productId,
+            imageUrl: uploadedUrls[0],
+          }),
+        });
+        setProdMsg(`Uploaded ${uploadedUrls.length} photo(s).`);
+        await loadProductsForBiz(managingBiz.id);
+      }
+    } finally {
+      setUploadingProdId(null);
+    }
+  };
+
   const handleAddProduct = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!managingBiz) return;
@@ -379,47 +545,52 @@ export default function ProfileExperience({
             return (
               <li
                 key={item.id}
-                className="rounded-2xl border border-white/15 bg-white/[0.04] p-4"
+                className="py-3"
               >
                 {isEditingThis && editing ? (
-                  <form onSubmit={handleSaveEdit} className="space-y-3">
-                    <input
-                      type="text"
-                      value={editing.name}
-                      onChange={(e) =>
-                        setEditing({ ...editing, name: e.target.value })
-                      }
-                      required
-                      aria-label="Name"
-                      className="min-h-10 w-full rounded-xl border border-white/20 bg-black/60 px-3 py-2 text-sm text-[#f5f5f4]"
-                    />
-                    <textarea
-                      rows={2}
-                      value={editing.description}
-                      onChange={(e) =>
-                        setEditing({ ...editing, description: e.target.value })
-                      }
-                      required
-                      aria-label="Description"
-                      className="w-full rounded-xl border border-white/20 bg-black/60 px-3 py-2 text-sm text-[#f5f5f4]"
-                    />
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setEditing(null)}
-                        className="maps-btn-secondary min-h-9 cursor-pointer rounded-full px-4 py-1.5 text-xs font-medium"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={isMutating}
-                        className="maps-btn-primary min-h-9 cursor-pointer rounded-full px-4 py-1.5 text-xs font-semibold disabled:opacity-60"
-                      >
-                        Save
-                      </button>
-                    </div>
-                  </form>
+                  <div className="fixed inset-0 z-20 flex items-center justify-center bg-black px-4">
+                    <form
+                      onSubmit={handleSaveEdit}
+                      className="flex min-h-[520px] w-full max-w-md flex-col justify-center gap-6 rounded-3xl bg-white/[0.03] p-10"
+                    >
+                      <input
+                        type="text"
+                        value={editing.name}
+                        onChange={(e) =>
+                          setEditing({ ...editing, name: e.target.value })
+                        }
+                        required
+                        aria-label="Name"
+                        className="min-h-11 w-full rounded-2xl border border-white/20 bg-black/60 px-3.5 py-2 text-sm text-[#f5f5f4]"
+                      />
+                      <textarea
+                        rows={6}
+                        value={editing.description}
+                        onChange={(e) =>
+                          setEditing({ ...editing, description: e.target.value })
+                        }
+                        required
+                        aria-label="Description"
+                        className="w-full flex-1 rounded-2xl border border-white/20 bg-black/60 px-3.5 py-2.5 text-sm text-[#f5f5f4]"
+                      />
+                      <div className="flex items-center justify-center gap-8 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditing(null)}
+                          className="min-h-9 cursor-pointer px-2 py-1.5 text-xs font-medium text-[#a8a29e] transition-colors hover:text-[#f5f5f4]"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={isMutating}
+                          className="min-h-9 cursor-pointer px-2 py-1.5 text-xs font-semibold text-[#93c5fd] transition-opacity hover:opacity-80 disabled:opacity-60"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </form>
+                  </div>
                 ) : (
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
@@ -436,12 +607,22 @@ export default function ProfileExperience({
                       </p>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="flex shrink-0 items-center gap-3">
+                      {kind === "place" && (
+                        <Link
+                          href={`/explore?placeId=${encodeURIComponent(item.id)}`}
+                          aria-label={`Locate ${item.name} on map`}
+                          title="Locate on map"
+                          className="inline-flex h-9 w-9 cursor-pointer items-center justify-center text-[#93c5fd] transition-opacity hover:opacity-75"
+                        >
+                          <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Link>
+                      )}
                       {kind === "business" && (
                         <button
                           type="button"
                           onClick={() => handleOpenProducts(item)}
-                          className="maps-btn-secondary inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold"
+                          className="inline-flex h-9 cursor-pointer items-center gap-1.5 px-1 text-xs font-semibold text-[#f5f5f4] transition-opacity hover:opacity-75"
                         >
                           <Package className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Products</span>
@@ -458,7 +639,7 @@ export default function ProfileExperience({
                           })
                         }
                         aria-label={`Edit ${item.name}`}
-                        className="maps-btn-secondary inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full"
+                        className="inline-flex h-9 w-9 cursor-pointer items-center justify-center text-[#d6d3d1] transition-opacity hover:opacity-75"
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -467,7 +648,7 @@ export default function ProfileExperience({
                         onClick={() => handleDelete(item.id, kind)}
                         disabled={isMutating}
                         aria-label={`Delete ${item.name}`}
-                        className="maps-btn-secondary inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#fca5a5] disabled:opacity-60"
+                        className="inline-flex h-9 w-9 cursor-pointer items-center justify-center text-[#fca5a5] transition-opacity hover:opacity-75 disabled:opacity-60"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -556,16 +737,16 @@ export default function ProfileExperience({
           </div>
         </div>
       ) : (
-        <div className="mx-auto max-w-4xl space-y-5 pt-16">
+        <div className="mx-auto max-w-6xl space-y-5 pt-16">
           {/* Main content for the selected profile route */}
           <div className="space-y-5">
             {section === "overview" && (() => {
-              const activeBlocks = [
+              const manageCubes = [
                 places.length > 0
                   ? {
                       id: "places",
                       href: "/profile/places",
-                      label: "Places",
+                      label: "Manage Places",
                       count: places.length,
                     }
                   : null,
@@ -573,7 +754,7 @@ export default function ProfileExperience({
                   ? {
                       id: "businesses",
                       href: "/profile/businesses",
-                      label: "Businesses",
+                      label: "Manage Businesses",
                       count: businesses.length,
                     }
                   : null,
@@ -581,16 +762,8 @@ export default function ProfileExperience({
                   ? {
                       id: "guides",
                       href: "/profile/guides",
-                      label: "Guides",
+                      label: "Manage Guide Services",
                       count: guides.length,
-                    }
-                  : null,
-                orders.length > 0
-                  ? {
-                      id: "purchases",
-                      href: "/profile/purchases",
-                      label: "Purchases",
-                      count: orders.length,
                     }
                   : null,
               ].filter(
@@ -610,7 +783,7 @@ export default function ProfileExperience({
                 guides.length === 0;
 
               return (
-                <div className="space-y-10">
+                <div className="flex min-h-[calc(100dvh-7rem)] flex-col justify-between">
                   <section className="flex flex-wrap items-center justify-between gap-4 py-4">
                     <div>
                       <h1 className="text-xl font-bold text-[#f5f5f4]">
@@ -631,30 +804,43 @@ export default function ProfileExperience({
                     </button>
                   </section>
 
-                  {activeBlocks.length > 0 && (
-                    <nav
-                      aria-label="Added items"
-                      className="grid grid-cols-1 gap-4 sm:auto-cols-fr sm:grid-flow-col"
-                    >
-                      {activeBlocks.map((block) => (
+                  <div className="flex flex-1 flex-col items-center justify-center gap-6 py-6">
+                    {manageCubes.length > 0 && (
+                      <nav
+                        aria-label="Manage contributions"
+                        className="flex flex-wrap items-center justify-center gap-6"
+                      >
+                        {manageCubes.map((cube) => (
+                          <Link
+                            key={cube.id}
+                            href={cube.href}
+                            className="flex aspect-square w-44 flex-col items-center justify-center rounded-2xl bg-white/[0.04] p-5 text-center transition-colors hover:bg-white/[0.08] sm:w-52"
+                          >
+                            <span className="text-2xl font-bold text-[#f5f5f4]">
+                              {cube.count}
+                            </span>
+                            <span className="mt-2 text-xs font-medium text-[#d6d3d1]">
+                              {cube.label}
+                            </span>
+                          </Link>
+                        ))}
+                      </nav>
+                    )}
+
+                    {orders.length > 0 && (
+                      <div className="flex justify-center">
                         <Link
-                          key={block.id}
-                          href={block.href}
-                          className="flex flex-col items-center justify-center rounded-2xl bg-white/[0.04] px-5 py-6 text-center transition-colors hover:bg-white/[0.08]"
+                          href="/profile/purchases"
+                          className="text-xs font-medium text-[#d6d3d1] transition-colors hover:text-[#f5f5f4]"
                         >
-                          <span className="text-lg font-bold text-[#f5f5f4]">
-                            {block.count}
-                          </span>
-                          <span className="mt-1 text-xs font-medium text-[#d6d3d1]">
-                            {block.label}
-                          </span>
+                          Purchases ({orders.length})
                         </Link>
-                      ))}
-                    </nav>
-                  )}
+                      </div>
+                    )}
+                  </div>
 
                   {hasEmptyContribution && (
-                    <div className="flex justify-center pt-4">
+                    <div className="flex justify-center pb-4">
                       <Link
                         href="/?add=choose"
                         className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 px-2 py-1.5 text-xs font-semibold text-[#f5f5f4] transition-opacity hover:opacity-75"
@@ -693,19 +879,19 @@ export default function ProfileExperience({
                 {/* Add Product Form */}
                 <form
                   onSubmit={handleAddProduct}
-                  className="space-y-3 rounded-2xl border border-white/15 bg-white/[0.03] p-5"
+                  className="space-y-6 rounded-3xl bg-white/[0.03] p-9"
                 >
                   <p className="text-xs font-semibold uppercase tracking-wider text-[#d6d3d1]">
                     Add Product
                   </p>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                     <input
                       type="text"
                       placeholder="Product / Room name"
                       value={newProdName}
                       onChange={(e) => setNewProdName(e.target.value)}
                       required
-                      className="min-h-10 rounded-xl border border-white/20 bg-black/60 px-3 py-2 text-sm text-[#f5f5f4]"
+                      className="min-h-11 rounded-2xl border border-white/20 bg-black/60 px-3.5 py-2 text-sm text-[#f5f5f4]"
                     />
                     <input
                       type="number"
@@ -714,7 +900,7 @@ export default function ProfileExperience({
                       value={newProdPrice}
                       onChange={(e) => setNewProdPrice(e.target.value)}
                       required
-                      className="min-h-10 rounded-xl border border-white/20 bg-black/60 px-3 py-2 text-sm text-[#f5f5f4]"
+                      className="min-h-11 rounded-2xl border border-white/20 bg-black/60 px-3.5 py-2 text-sm text-[#f5f5f4]"
                     />
                   </div>
                   <input
@@ -722,18 +908,36 @@ export default function ProfileExperience({
                     placeholder="Short description"
                     value={newProdDesc}
                     onChange={(e) => setNewProdDesc(e.target.value)}
-                    className="min-h-10 w-full rounded-xl border border-white/20 bg-black/60 px-3 py-2 text-sm text-[#f5f5f4]"
+                    className="min-h-11 w-full rounded-2xl border border-white/20 bg-black/60 px-3.5 py-2 text-sm text-[#f5f5f4]"
                   />
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <input
-                      key={fileInputKey}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={handlePhotoUpload}
-                      className="text-xs text-[#d6d3d1] file:mr-3 file:cursor-pointer file:rounded-full file:border-0 file:bg-white/15 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#f5f5f4]"
-                    />
+                  <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+                    <div className="flex flex-wrap items-center gap-4">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#d6d3d1]">
+                        <FileSpreadsheet
+                          className="h-3.5 w-3.5 text-[#93c5fd]"
+                          aria-hidden="true"
+                        />
+                        <span>Import Product List</span>
+                      </span>
+                      <input
+                        type="file"
+                        accept=".xlsx,.xls,.csv"
+                        disabled={isImportingExcel}
+                        onChange={handleExcelImport}
+                        aria-label="Import product list from Excel"
+                        className="text-xs text-[#d6d3d1] file:mr-3 file:cursor-pointer file:rounded-full file:border-0 file:bg-white/15 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#f5f5f4]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleDownloadExcelTemplate}
+                        className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[#93c5fd] hover:underline"
+                      >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Sample Excel (.xlsx)</span>
+                      </button>
+                    </div>
                     <div className="flex items-center gap-2">
-                      {(newProdName || newProdPrice || newProdDesc || newProdImg) && (
+                      {(newProdName || newProdPrice || newProdDesc) && (
                         <button
                           type="button"
                           onClick={handleClearProductForm}
@@ -754,12 +958,10 @@ export default function ProfileExperience({
                       </button>
                     </div>
                   </div>
-                  {newProdImg && (
-                    <img
-                      src={newProdImg}
-                      alt="Preview"
-                      className="h-16 w-16 rounded-xl border border-white/20 object-cover"
-                    />
+                  {isImportingExcel && (
+                    <p className="text-xs text-[#93c5fd]">
+                      Importing products from Excel...
+                    </p>
                   )}
                   {prodMsg && <p className="text-xs text-[#93c5fd]">{prodMsg}</p>}
                 </form>
@@ -784,7 +986,7 @@ export default function ProfileExperience({
                         return (
                           <li
                             key={prod.id}
-                            className="rounded-2xl border border-white/15 bg-white/[0.04] p-3.5"
+                            className="rounded-2xl bg-white/[0.04] p-3.5"
                           >
                             {isEditingThis && editingProd ? (
                               <form
@@ -861,7 +1063,7 @@ export default function ProfileExperience({
                                       {prod.name}
                                     </p>
                                     <p className="text-xs font-semibold text-[#93c5fd]">
-                                      ${prod.price.toFixed(2)}
+                                      {formatPrice(prod.price, managingBiz.country)}
                                     </p>
                                     {prod.description && (
                                       <p className="truncate text-xs text-[#d6d3d1]">
@@ -871,7 +1073,32 @@ export default function ProfileExperience({
                                   </div>
                                 </div>
 
-                                <div className="flex shrink-0 items-center gap-1.5">
+                                <div className="flex shrink-0 items-center gap-2">
+                                  <label className="inline-flex h-8 cursor-pointer items-center gap-1 px-2 text-xs font-medium text-[#93c5fd] transition-opacity hover:opacity-75">
+                                    <ImagePlus
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />
+                                    <span>
+                                      {uploadingProdId === prod.id
+                                        ? "Uploading..."
+                                        : "Photo(s)"}
+                                    </span>
+                                    <input
+                                      type="file"
+                                      multiple
+                                      accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+                                      disabled={uploadingProdId === prod.id}
+                                      onChange={(ev) => {
+                                        void handleItemPhotosUpload(
+                                          prod.id,
+                                          ev.target.files
+                                        );
+                                        ev.target.value = "";
+                                      }}
+                                      className="sr-only"
+                                    />
+                                  </label>
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -883,7 +1110,7 @@ export default function ProfileExperience({
                                       })
                                     }
                                     aria-label={`Edit ${prod.name}`}
-                                    className="maps-btn-secondary inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full"
+                                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center text-[#d6d3d1] transition-opacity hover:opacity-75"
                                   >
                                     <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                                   </button>
@@ -892,7 +1119,7 @@ export default function ProfileExperience({
                                     onClick={() => void handleDeleteProduct(prod.id)}
                                     disabled={isMutating}
                                     aria-label={`Delete ${prod.name}`}
-                                    className="maps-btn-secondary inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#fca5a5]"
+                                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center text-[#fca5a5] transition-opacity hover:opacity-75 disabled:opacity-60"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                   </button>

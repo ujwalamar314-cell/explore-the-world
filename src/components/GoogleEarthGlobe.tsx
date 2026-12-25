@@ -84,6 +84,14 @@ export default function GoogleEarthGlobe({
   const onDraggablePinMovedRef = useRef(onDraggablePinMoved);
   const isUserInteractingRef = useRef(false);
   const allowAutoSpinRef = useRef(true);
+  const isLoadedRef = useRef(false);
+  const pendingTargetViewRef = useRef<GlobeTargetView | null>(null);
+  const isFormOpenRef = useRef(isFormOpen);
+
+  const getRightPadding = () =>
+    isFormOpenRef.current && window.innerWidth >= 1024
+      ? Math.round(window.innerWidth * 0.36)
+      : 0;
 
   useEffect(() => {
     onSelectPlaceRef.current = onSelectPlace;
@@ -211,6 +219,7 @@ export default function GoogleEarthGlobe({
     map.on("touchend", resumeSpinIfGlobal);
 
     map.on("load", async () => {
+      isLoadedRef.current = true;
       const pinImage = await renderTouristPin2D();
       if (!map.hasImage("tourist-pin")) {
         map.addImage("tourist-pin", pinImage, { pixelRatio: 2 });
@@ -220,6 +229,26 @@ export default function GoogleEarthGlobe({
         type: "geojson",
         data: placesToGeoJson(placesRef.current),
       });
+
+      const rightPadding = getRightPadding();
+      const pending = pendingTargetViewRef.current;
+      if (pending && pending.zoom !== "global") {
+        allowAutoSpinRef.current = false;
+        map.flyTo({
+          center: [pending.lng, pending.lat],
+          zoom: ZOOM_LEVELS[pending.zoom],
+          pitch: pending.zoom === "place" ? 58 : 0,
+          bearing: pending.zoom === "place" ? -15 : 0,
+          padding: { top: 0, bottom: 0, left: 0, right: rightPadding },
+          duration: 1600,
+          essential: true,
+        });
+      } else if (rightPadding > 0) {
+        map.easeTo({
+          padding: { top: 0, bottom: 0, left: 0, right: rightPadding },
+          duration: 500,
+        });
+      }
 
       // 3D Tourist Pin (floral shirt, cap, neck camera, clear glass taper)
       map.addLayer({
@@ -321,14 +350,17 @@ export default function GoogleEarthGlobe({
       draggableMarkerRef.current?.remove();
       map.remove();
       mapRef.current = null;
+      isLoadedRef.current = false;
     };
   }, []);
 
   // Fly smoothly to Country, State, Global, or Place on the same 3D globe
   useEffect(() => {
+    pendingTargetViewRef.current = targetView;
     const map = mapRef.current;
-    if (!map || !targetView) return;
+    if (!map || !targetView || !isLoadedRef.current) return;
 
+    const rightPadding = getRightPadding();
     if (targetView.zoom === "global") {
       allowAutoSpinRef.current = !window.matchMedia(
         "(prefers-reduced-motion: reduce)"
@@ -339,6 +371,7 @@ export default function GoogleEarthGlobe({
         zoom: ZOOM_LEVELS.global,
         pitch: 0,
         bearing: 0,
+        padding: { top: 0, bottom: 0, left: 0, right: rightPadding },
         duration: 1400,
         essential: true,
       });
@@ -351,6 +384,7 @@ export default function GoogleEarthGlobe({
       zoom: ZOOM_LEVELS[targetView.zoom],
       pitch: targetView.zoom === "place" ? 58 : 0,
       bearing: targetView.zoom === "place" ? -15 : 0,
+      padding: { top: 0, bottom: 0, left: 0, right: rightPadding },
       duration: 1600,
       essential: true,
     });
@@ -358,10 +392,10 @@ export default function GoogleEarthGlobe({
 
   // Smoothly shift globe center left when floating form is open, and back to center when hidden
   useEffect(() => {
+    isFormOpenRef.current = isFormOpen;
     const map = mapRef.current;
-    if (!map) return;
-    const rightPadding =
-      isFormOpen && window.innerWidth >= 1024 ? Math.round(window.innerWidth * 0.36) : 0;
+    if (!map || !isLoadedRef.current) return;
+    const rightPadding = getRightPadding();
     map.easeTo({
       padding: { top: 0, bottom: 0, left: 0, right: rightPadding },
       duration: 500,

@@ -237,17 +237,24 @@ export async function PATCH(request: NextRequest) {
       name?: string;
       price?: number;
       description?: string;
+      imageUrl?: string;
     };
 
     const businessId = (body.businessId ?? "").trim();
     const productId = (body.productId ?? "").trim();
-    const name = (body.name ?? "").trim();
-    const price = Number(body.price ?? 0);
-    const description = (body.description ?? "").trim();
+    const name = body.name !== undefined ? body.name.trim() : undefined;
+    const price = body.price !== undefined ? Number(body.price) : undefined;
+    const description =
+      body.description !== undefined ? body.description.trim() : undefined;
+    const imageUrl =
+      body.imageUrl !== undefined ? body.imageUrl.trim() : undefined;
 
-    if (!businessId || !productId || !name) {
+    if (!businessId || !productId || (name === undefined && imageUrl === undefined)) {
       return NextResponse.json(
-        { ok: false, error: "Business ID, product ID, and name are required." },
+        {
+          ok: false,
+          error: "Business ID, product ID, and either name or imageUrl are required.",
+        },
         { status: 400 }
       );
     }
@@ -269,10 +276,23 @@ export async function PATCH(request: NextRequest) {
       const numId = Number(productId);
       if (Number.isFinite(numId)) {
         const conn = await mysql.createConnection(business.dbUrl);
-        await conn.query<ResultSetHeader>(
-          `UPDATE products SET name = ?, price = ?, description = ? WHERE id = ?`,
-          [name, Number.isFinite(price) ? price : 0, description, numId]
-        );
+        if (name !== undefined) {
+          await conn.query<ResultSetHeader>(
+            `UPDATE products SET name = ?, price = ?, description = ? WHERE id = ?`,
+            [
+              name,
+              price !== undefined && Number.isFinite(price) ? price : 0,
+              description ?? "",
+              numId,
+            ]
+          );
+        }
+        if (imageUrl !== undefined) {
+          await conn.query<ResultSetHeader>(
+            `UPDATE products SET image_url = ? WHERE id = ?`,
+            [imageUrl, numId]
+          );
+        }
         await conn.end();
         return NextResponse.json({ ok: true });
       }
@@ -283,10 +303,24 @@ export async function PATCH(request: NextRequest) {
       if (Number.isFinite(numId)) {
         try {
           const pool = getPool();
-          await pool.query(
-            `UPDATE business_products SET name = ?, price = ?, description = ? WHERE id = ? AND business_id = ?`,
-            [name, Number.isFinite(price) ? price : 0, description, numId, businessId]
-          );
+          if (name !== undefined) {
+            await pool.query(
+              `UPDATE business_products SET name = ?, price = ?, description = ? WHERE id = ? AND business_id = ?`,
+              [
+                name,
+                price !== undefined && Number.isFinite(price) ? price : 0,
+                description ?? "",
+                numId,
+                businessId,
+              ]
+            );
+          }
+          if (imageUrl !== undefined) {
+            await pool.query(
+              `UPDATE business_products SET image_url = ? WHERE id = ? AND business_id = ?`,
+              [imageUrl, numId, businessId]
+            );
+          }
         } catch {
           // MySQL optional
         }
@@ -294,9 +328,10 @@ export async function PATCH(request: NextRequest) {
     }
 
     await updateBusinessProduct(productId, businessId, {
-      name,
-      price: Number.isFinite(price) ? price : 0,
-      description,
+      ...(name !== undefined ? { name } : {}),
+      ...(price !== undefined && Number.isFinite(price) ? { price } : {}),
+      ...(description !== undefined ? { description } : {}),
+      ...(imageUrl !== undefined ? { imageUrl } : {}),
     });
 
     return NextResponse.json({ ok: true });

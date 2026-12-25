@@ -228,6 +228,9 @@ export async function POST(request: NextRequest) {
       createdAt: new Date().toISOString(),
     };
 
+    let dbSaved = false;
+    let jsonSaved = false;
+
     try {
       const pool = getPool();
       await pool.query(
@@ -247,11 +250,24 @@ export async function POST(request: NextRequest) {
           session.email,
         ]
       );
+      dbSaved = true;
     } catch {
       // Fallback to JSON store below
     }
 
-    await appendUserEntry(entry);
+    try {
+      await appendUserEntry(entry);
+      jsonSaved = true;
+    } catch {
+      // Read-only filesystem in serverless production
+    }
+
+    if (!dbSaved && !jsonSaved) {
+      return NextResponse.json(
+        { ok: false, error: "Failed to save guide to database." },
+        { status: 500 }
+      );
+    }
 
     return NextResponse.json({ ok: true, guide: entry }, { status: 201 });
   } catch {

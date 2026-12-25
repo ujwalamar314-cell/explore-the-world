@@ -129,7 +129,7 @@ export default function LandingExperience() {
               <button
                 type="button"
                 onClick={() => setStep("place")}
-                className="maps-btn-primary inline-flex min-h-12 min-w-44 items-center justify-center gap-2.5 rounded-full px-7 py-3 text-sm font-semibold shadow-lg"
+                className="maps-btn-primary inline-flex min-h-12 min-w-44 cursor-pointer items-center justify-center gap-2.5 rounded-full px-7 py-3 text-sm font-semibold shadow-lg"
               >
                 <MapPin className="h-4 w-4" aria-hidden="true" />
                 <span>Add Place</span>
@@ -157,7 +157,7 @@ export default function LandingExperience() {
             <button
               type="button"
               onClick={() => setStep("home")}
-              className="inline-flex min-h-9 items-center gap-1.5 px-2 py-1 text-xs font-medium text-[#d6d3d1] transition-colors hover:text-[#f5f5f4]"
+              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 px-2 py-1 text-xs font-medium text-[#d6d3d1] transition-colors hover:text-[#f5f5f4]"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Back</span>

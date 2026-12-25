@@ -196,7 +196,7 @@ export async function appendBusinessProduct(
 export async function updateBusinessProduct(
   productId: string,
   businessId: string,
-  updates: { name: string; price: number; description: string }
+  updates: { name?: string; price?: number; description?: string; imageUrl?: string }
 ): Promise<boolean> {
   let existing: BusinessProduct[] = [];
   try {
@@ -212,9 +212,10 @@ export async function updateBusinessProduct(
   if (idx === -1) return false;
   existing[idx] = {
     ...existing[idx],
-    name: updates.name,
-    price: updates.price,
-    description: updates.description,
+    ...(updates.name !== undefined ? { name: updates.name } : {}),
+    ...(updates.price !== undefined ? { price: updates.price } : {}),
+    ...(updates.description !== undefined ? { description: updates.description } : {}),
+    ...(updates.imageUrl !== undefined ? { imageUrl: updates.imageUrl } : {}),
   };
   await writeFile(PRODUCTS_PATH, JSON.stringify(existing, null, 2), "utf8");
   return true;

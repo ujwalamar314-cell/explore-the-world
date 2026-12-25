@@ -14,6 +14,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { formatPrice } from "@/lib/currency";
 
 export interface ShopBusiness {
   id: string;
@@ -302,13 +303,13 @@ export default function ShopExperience({
                 All Prices
               </option>
               <option value="under-25" className="bg-[#0b0d11] text-[#f5f5f4]">
-                Under $25
+                Under {formatPrice(25, business.country)}
               </option>
               <option value="25-100" className="bg-[#0b0d11] text-[#f5f5f4]">
-                $25 – $100
+                {formatPrice(25, business.country)} – {formatPrice(100, business.country)}
               </option>
               <option value="over-100" className="bg-[#0b0d11] text-[#f5f5f4]">
-                $100+
+                {formatPrice(100, business.country)}+
               </option>
             </select>
 
@@ -390,7 +391,7 @@ export default function ShopExperience({
                     </button>
 
                     <p className="mt-1 text-lg font-bold text-[#93c5fd]">
-                      ${prod.price.toFixed(2)}
+                      {formatPrice(prod.price, business.country)}
                     </p>
 
                     {prod.description && (
@@ -460,7 +461,7 @@ export default function ShopExperience({
                 {activeProduct.name}
               </h2>
               <p className="mt-1 text-xl font-bold text-[#93c5fd]">
-                ${activeProduct.price.toFixed(2)}
+                {formatPrice(activeProduct.price, business.country)}
               </p>
               {activeProduct.description && (
                 <p className="mt-3 text-sm leading-relaxed text-[#d6d3d1]">
@@ -583,7 +584,7 @@ export default function ShopExperience({
                             {item.product.name}
                           </p>
                           <p className="text-xs font-semibold text-[#93c5fd]">
-                            ${(item.product.price * item.quantity).toFixed(2)}
+                            {formatPrice(item.product.price * item.quantity, business.country)}
                           </p>
                         </div>
                       </div>
@@ -643,7 +644,7 @@ export default function ShopExperience({
                   <div className="flex items-center justify-between text-sm font-bold">
                     <span>Total</span>
                     <span className="text-[#93c5fd]">
-                      ${subtotal.toFixed(2)}
+                      {formatPrice(subtotal, business.country)}
                     </span>
                   </div>
 

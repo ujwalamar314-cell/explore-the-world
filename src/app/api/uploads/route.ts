@@ -8,9 +8,40 @@ const ALLOWED_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
+  "image/gif": "gif",
+  "image/avif": "avif",
 };
 
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
+
+function hasValidImageMagic(buf: Buffer, ext: string): boolean {
+  if (buf.length < 4) return false;
+  if (ext === "jpg") {
+    return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (ext === "png") {
+    return (
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47
+    );
+  }
+  if (ext === "gif") {
+    return buf.subarray(0, 3).toString("ascii") === "GIF";
+  }
+  if (ext === "webp") {
+    return (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buf.subarray(8, 12).toString("ascii") === "WEBP"
+    );
+  }
+  if (ext === "avif") {
+    return buf.length >= 12 && buf.subarray(4, 8).toString("ascii") === "ftyp";
+  }
+  return false;
+}
 
 export async function POST(request: NextRequest) {
   const session = await getSessionUser();
@@ -32,7 +63,10 @@ export async function POST(request: NextRequest) {
     const ext = ALLOWED_TYPES[file.type];
     if (!ext) {
       return NextResponse.json(
-        { ok: false, error: "Only JPG, PNG, and WebP images are allowed." },
+        {
+          ok: false,
+          error: "Only photo files (JPG, PNG, WebP, GIF, AVIF) are allowed.",
+        },
         { status: 400 }
       );
     }
@@ -40,6 +74,14 @@ export async function POST(request: NextRequest) {
     if (file.size > MAX_BYTES) {
       return NextResponse.json(
         { ok: false, error: "Image must be 5 MB or smaller." },
+        { status: 400 }
+      );
+    }
+
+    const bytes = Buffer.from(await file.arrayBuffer());
+    if (!hasValidImageMagic(bytes, ext)) {
+      return NextResponse.json(
+        { ok: false, error: "Invalid photo file. Only real image files are allowed." },
         { status: 400 }
       );
     }
@@ -56,7 +98,6 @@ export async function POST(request: NextRequest) {
     }
 
     // Local dev fallback: save under public/uploads/products
-    const bytes = Buffer.from(await file.arrayBuffer());
     const uploadDir = path.join(process.cwd(), "public", "uploads", "products");
     await mkdir(uploadDir, { recursive: true });
     await writeFile(path.join(uploadDir, fileName), bytes);

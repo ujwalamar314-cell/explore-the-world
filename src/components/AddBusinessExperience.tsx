@@ -2,11 +2,15 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import * as XLSX from "xlsx";
 import {
   ArrowLeft,
   CheckCircle2,
   Compass,
   Database,
+  Download,
+  FileSpreadsheet,
+  ImagePlus,
   LocateFixed,
   Minus,
   Navigation,
@@ -16,6 +20,7 @@ import {
 } from "lucide-react";
 import GoogleEarthGlobe, { type GlobeTargetView } from "./GoogleEarthGlobe";
 import type { PlaceItem } from "@/data/places";
+import { formatPrice } from "@/lib/currency";
 import type { UserEntry } from "@/lib/userPlacesStore";
 
 interface AddBusinessExperienceProps {
@@ -68,6 +73,20 @@ export default function AddBusinessExperience({
   const [productImageUrl, setProductImageUrl] = useState<string | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [productStatus, setProductStatus] = useState<string | null>(null);
+  const [addedProducts, setAddedProducts] = useState<
+    Array<{
+      id: string;
+      name: string;
+      price: number;
+      description: string;
+      imageUrl?: string;
+    }>
+  >([]);
+  const [extraPhotosById, setExtraPhotosById] = useState<
+    Record<string, string[]>
+  >({});
+  const [isImportingExcel, setIsImportingExcel] = useState(false);
+  const [uploadingForId, setUploadingForId] = useState<string | null>(null);
 
   const [targetView, setTargetView] = useState<GlobeTargetView | null>(null);
   const [previewPlaces] = useState<PlaceItem[]>([]);
@@ -238,9 +257,49 @@ export default function AddBusinessExperience({
     }
   };
 
+  const ALLOWED_PHOTO_TYPES = new Set([
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "image/avif",
+  ]);
+  const ALLOWED_PHOTO_EXT = /\.(jpe?g|png|webp|gif|avif)$/i;
+
+  const isValidPhotoFile = (file: File) =>
+    ALLOWED_PHOTO_TYPES.has(file.type) && ALLOWED_PHOTO_EXT.test(file.name);
+
+  const loadAddedProducts = async (businessId: string) => {
+    try {
+      const res = await fetch(
+        `/api/businesses/products?businessId=${encodeURIComponent(businessId)}`
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        products?: Array<{
+          id: string;
+          name: string;
+          price: number;
+          description: string;
+          imageUrl?: string;
+        }>;
+      };
+      setAddedProducts(data.products ?? []);
+    } catch {
+      // ignore
+    }
+  };
+
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!isValidPhotoFile(file)) {
+      setProductStatus(
+        "Only photo files (JPG, PNG, WebP, GIF, AVIF) are allowed."
+      );
+      e.target.value = "";
+      return;
+    }
     setProductStatus(null);
     setIsUploadingPhoto(true);
     try {
@@ -292,6 +351,156 @@ export default function AddBusinessExperience({
     setProductDesc("");
     setProductImageUrl(null);
     setProductStatus("Product added.");
+    await loadAddedProducts(savedBusiness.id);
+  };
+
+  const handleDownloadExcelTemplate = () => {
+    const ws = XLSX.utils.aoa_to_sheet([["name", "price", "description"]]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Products");
+    XLSX.writeFile(wb, "products-template.xlsx");
+  };
+
+  const handleExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !savedBusiness) return;
+
+    setProductStatus(null);
+    setIsImportingExcel(true);
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array" });
+      const firstSheet = wb.SheetNames[0];
+      if (!firstSheet) {
+        setProductStatus("Excel file is empty.");
+        return;
+      }
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
+        wb.Sheets[firstSheet],
+        { defval: "" }
+      );
+
+      let addedCount = 0;
+      for (const row of rows) {
+        const normalized: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(row)) {
+          normalized[k.trim().toLowerCase()] = v;
+        }
+        const rawName =
+          normalized["name"] ??
+          normalized["product name"] ??
+          normalized["product"] ??
+          normalized["title"] ??
+          "";
+        const name = String(rawName).trim();
+        if (!name) continue;
+
+        const priceKey = Object.keys(normalized).find(
+          (k) =>
+            k === "price" ||
+            k.includes("price") ||
+            k.includes("cost") ||
+            k.includes("rate") ||
+            k.includes("amount")
+        );
+        const rawPrice = priceKey ? normalized[priceKey] : 0;
+        const cleanedPrice =
+          typeof rawPrice === "number"
+            ? rawPrice
+            : Number(String(rawPrice).replace(/[^0-9.-]/g, ""));
+        const price = Number.isFinite(cleanedPrice) ? cleanedPrice : 0;
+        const description = String(
+          normalized["description"] ?? normalized["desc"] ?? ""
+        ).trim();
+
+        const res = await fetch("/api/businesses/products", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            businessId: savedBusiness.id,
+            name,
+            price: Number.isFinite(price) ? price : 0,
+            description,
+          }),
+        });
+        if (res.ok) addedCount += 1;
+      }
+
+      if (addedCount === 0) {
+        setProductStatus(
+          "No valid rows found. Ensure columns are: name, price, description."
+        );
+      } else {
+        setProductStatus(`Imported ${addedCount} item(s) from Excel.`);
+        await loadAddedProducts(savedBusiness.id);
+      }
+    } catch {
+      setProductStatus("Could not read Excel file. Please use .xlsx, .xls, or .csv.");
+    } finally {
+      setIsImportingExcel(false);
+    }
+  };
+
+  const handleItemPhotosUpload = async (
+    productId: string,
+    files: FileList | null
+  ) => {
+    if (!files || files.length === 0 || !savedBusiness) return;
+    const fileArray = Array.from(files);
+
+    if (fileArray.some((f) => !isValidPhotoFile(f))) {
+      setProductStatus(
+        "Only photo files (JPG, PNG, WebP, GIF, AVIF) are allowed. Non-photo files were rejected."
+      );
+      return;
+    }
+
+    setProductStatus(null);
+    setUploadingForId(productId);
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of fileArray) {
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await fetch("/api/uploads", { method: "POST", body: fd });
+        const data = (await res.json()) as {
+          ok: boolean;
+          url?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.ok || !data.url) {
+          setProductStatus(data.error ?? "Photo upload failed.");
+          return;
+        }
+        uploadedUrls.push(data.url);
+      }
+
+      if (uploadedUrls.length > 0) {
+        await fetch("/api/businesses/products", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            businessId: savedBusiness.id,
+            productId,
+            imageUrl: uploadedUrls[0],
+          }),
+        });
+
+        setExtraPhotosById((prev) => ({
+          ...prev,
+          [productId]: [...(prev[productId] ?? []), ...uploadedUrls],
+        }));
+        setProductStatus(
+          `Uploaded ${uploadedUrls.length} photo(s) successfully.`
+        );
+        await loadAddedProducts(savedBusiness.id);
+      }
+    } catch {
+      setProductStatus("Network error uploading photo(s).");
+    } finally {
+      setUploadingForId(null);
+    }
   };
 
   return (
@@ -474,7 +683,7 @@ export default function AddBusinessExperience({
         {phase === "details" && resolvedCoords && (
           <form
             onSubmit={handleAddBusinessSubmit}
-            className={`pointer-events-auto flex max-h-[88dvh] w-full max-w-md flex-col gap-3 overflow-y-auto pr-1 transition-all duration-300 ease-out ${
+            className={`pointer-events-auto flex max-h-[90dvh] w-full max-w-md flex-col gap-4 overflow-y-auto pr-1 transition-all duration-300 ease-out ${
               detailsBoxAnim === "visible"
                 ? "translate-x-0 opacity-100"
                 : detailsBoxAnim === "exiting-right"
@@ -498,7 +707,7 @@ export default function AddBusinessExperience({
             </div>
 
             {/* Dialog Box 1: Business Name, Type & Description */}
-            <div className="space-y-3 rounded-3xl border border-white/20 bg-black/45 p-5 shadow-2xl backdrop-blur-xl">
+            <div className="space-y-5 rounded-3xl border border-white/20 bg-black/45 p-6 shadow-2xl backdrop-blur-xl">
               <div>
                 <label
                   htmlFor="add-biz-name"
@@ -514,7 +723,7 @@ export default function AddBusinessExperience({
                   onChange={(e) => setBusinessName(e.target.value)}
                   placeholder="Enter business name"
                   required
-                  className="mt-1.5 min-h-11 w-full rounded-xl border border-white/20 bg-black/60 px-3.5 py-2 text-sm text-[#f5f5f4] placeholder:text-[#a8a29e]"
+                  className="mt-2 min-h-11 w-full rounded-xl border border-white/20 bg-black/60 px-3.5 py-2 text-sm text-[#f5f5f4] placeholder:text-[#a8a29e]"
                 />
               </div>
 
@@ -522,7 +731,7 @@ export default function AddBusinessExperience({
                 <span className="block text-xs font-semibold uppercase tracking-wider text-[#d6d3d1]">
                   Category
                 </span>
-                <div className="mt-1.5 grid grid-cols-2 gap-2">
+                <div className="mt-2 grid grid-cols-2 gap-3">
                   {(
                     [
                       { id: "accommodation", label: "Accommodation" },
@@ -560,13 +769,13 @@ export default function AddBusinessExperience({
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Describe your business or stay"
                   required
-                  className="mt-1.5 w-full resize-y rounded-xl border border-white/20 bg-black/60 px-3.5 py-2 text-sm text-[#f5f5f4] placeholder:text-[#a8a29e]"
+                  className="mt-2 w-full resize-y rounded-xl border border-white/20 bg-black/60 px-3.5 py-2.5 text-sm text-[#f5f5f4] placeholder:text-[#a8a29e]"
                 />
               </div>
             </div>
 
             {/* Dialog Box 2: Optional MySQL / Neon Database URL */}
-            <div className="rounded-3xl border border-white/20 bg-black/45 p-5 shadow-2xl backdrop-blur-xl">
+            <div className="rounded-3xl border border-white/20 bg-black/45 p-6 shadow-2xl backdrop-blur-xl">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#d6d3d1]">
                   <Database className="h-3.5 w-3.5 text-[#93c5fd]" aria-hidden="true" />
@@ -699,12 +908,121 @@ export default function AddBusinessExperience({
               )}
               <button
                 type="submit"
-                disabled={isUploadingPhoto}
+                disabled={isUploadingPhoto || isImportingExcel}
                 className="maps-btn-secondary min-h-10 w-full cursor-pointer rounded-full px-4 py-2 text-xs font-semibold disabled:opacity-60"
               >
                 Add Product
               </button>
             </form>
+
+            {/* Bulk Import via Excel + Expected Format */}
+            <div className="space-y-2.5 border-t border-white/15 pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#d6d3d1]">
+                  <FileSpreadsheet
+                    className="h-3.5 w-3.5 text-[#93c5fd]"
+                    aria-hidden="true"
+                  />
+                  <span>Import from Excel</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleDownloadExcelTemplate}
+                  className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-[#93c5fd] hover:underline"
+                >
+                  <Download className="h-3 w-3" aria-hidden="true" />
+                  <span>Sample .xlsx</span>
+                </button>
+              </div>
+
+              <input
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                disabled={isImportingExcel}
+                onChange={handleExcelUpload}
+                aria-label="Upload Excel file of products"
+                className="block w-full text-xs text-[#d6d3d1] file:mr-3 file:cursor-pointer file:rounded-full file:border-0 file:bg-white/15 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#f5f5f4]"
+              />
+              {isImportingExcel && (
+                <p className="text-[11px] text-[#93c5fd]">
+                  Importing items from Excel...
+                </p>
+              )}
+            </div>
+
+            {/* Added Items List with Single/Multiple Photo-Only Upload */}
+            {addedProducts.length > 0 && (
+              <div className="space-y-2.5 border-t border-white/15 pt-4">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#d6d3d1]">
+                  Added Items ({addedProducts.length})
+                </p>
+                <ul className="space-y-2.5">
+                  {addedProducts.map((item) => {
+                    const thumbs =
+                      extraPhotosById[item.id] ??
+                      (item.imageUrl ? [item.imageUrl] : []);
+                    return (
+                      <li
+                        key={item.id}
+                        className="rounded-2xl border border-white/15 bg-white/[0.04] p-3 text-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-[#f5f5f4]">
+                              {item.name}
+                            </p>
+                            <p className="text-[#93c5fd]">
+                              {formatPrice(Number(item.price), savedBusiness.country)}
+                            </p>
+                            {item.description && (
+                              <p className="mt-0.5 text-[11px] text-[#d6d3d1]">
+                                {item.description}
+                              </p>
+                            )}
+                          </div>
+
+                          <label className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-[#f5f5f4] hover:bg-white/25">
+                            <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>
+                              {uploadingForId === item.id
+                                ? "Uploading..."
+                                : "Add Photo(s)"}
+                            </span>
+                            <input
+                              type="file"
+                              multiple
+                              accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+                              disabled={uploadingForId === item.id}
+                              onChange={(ev) => {
+                                void handleItemPhotosUpload(
+                                  item.id,
+                                  ev.target.files
+                                );
+                                ev.target.value = "";
+                              }}
+                              className="sr-only"
+                            />
+                          </label>
+                        </div>
+
+                        {thumbs.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {thumbs.map((url, idx) => (
+                              <img
+                                key={`${item.id}-${idx}`}
+                                src={url}
+                                alt={`${item.name} photo ${idx + 1}`}
+                                className="h-11 w-11 rounded-lg border border-white/15 object-cover"
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
 
             <Link
               href="/explore"

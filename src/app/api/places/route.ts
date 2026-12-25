@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { RowDataPacket } from "mysql2";
+import { ResultSetHeader, RowDataPacket } from "mysql2";
 import { getPool } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { CURATED_PLACES, PlaceCategory, PlaceItem } from "@/data/places";
@@ -320,10 +320,14 @@ export async function POST(request: NextRequest) {
       ownerEmail: session.email,
     };
 
+    let dbSaved = false;
+    let jsonSaved = false;
+    let savedId = `user-${Date.now()}`;
+
     // Save to MySQL if configured/running
     try {
       const pool = getPool();
-      await pool.query(
+      const [result] = await pool.query<ResultSetHeader>(
         `INSERT INTO listings
           (title, slug, category, description, country, city, latitude, longitude, price_per_unit, currency, price_unit, host_name, host_contact, rating, is_verified)
          VALUES (?, ?, 'tourism_spot', ?, ?, ?, ?, ?, 0, 'USD', 'experience', ?, ?, 4.80, 0)`,
@@ -339,13 +343,34 @@ export async function POST(request: NextRequest) {
           session.email,
         ]
       );
+      if (result?.insertId) {
+        savedId = `db-${result.insertId}`;
+      }
+      dbSaved = true;
     } catch {
       // Fallback to local JSON store below ensures persistence even without MySQL
     }
 
-    await appendUserPlace(newPlace);
+    const savedPlace: PlaceItem = {
+      ...newPlace,
+      id: savedId,
+    };
 
-    return NextResponse.json({ ok: true, place: newPlace }, { status: 201 });
+    try {
+      await appendUserPlace(savedPlace);
+      jsonSaved = true;
+    } catch {
+      // Read-only filesystem in serverless production (e.g. Vercel)
+    }
+
+    if (!dbSaved && !jsonSaved) {
+      return NextResponse.json(
+        { ok: false, error: "Failed to save place to database." },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json({ ok: true, place: savedPlace }, { status: 201 });
   } catch {
     return NextResponse.json(
       { ok: false, error: "Failed to save place." },
