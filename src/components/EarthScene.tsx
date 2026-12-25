@@ -412,10 +412,12 @@ export default function EarthScene({
     };
 
     const domEl = renderer.domElement;
+    domEl.style.touchAction = "none";
     domEl.addEventListener("pointerdown", onPointerDown);
     domEl.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
 
     const resizeToContainer = () => {
       if (!container) return;
@@ -486,6 +488,7 @@ export default function EarthScene({
       domEl.removeEventListener("wheel", onWheel);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
       window.removeEventListener("resize", resizeToContainer);
 
       dayTex.dispose();
@@ -515,7 +518,7 @@ export default function EarthScene({
   return (
     <div
       ref={containerRef}
-      className={`${className} cursor-grab active:cursor-grabbing bg-black`}
+      className={`${className} touch-none select-none cursor-grab active:cursor-grabbing bg-black`}
     >
       {hoveredPlace && (
         <div

@@ -571,5 +571,5 @@ export default function GoogleEarthGlobe({
       .addTo(map);
   }, [selectedPlace]);
 
-  return <div ref={containerRef} className="h-full w-full bg-black" />;
+  return <div ref={containerRef} className="h-full w-full touch-none select-none bg-black" />;
 }
