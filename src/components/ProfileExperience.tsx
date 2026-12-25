@@ -66,6 +66,7 @@ export default function ProfileExperience({
     description: string;
   } | null>(null);
   const [isMutating, setIsMutating] = useState(false);
+  const [confirmingClearHistory, setConfirmingClearHistory] = useState(false);
 
   // Business Product Manager state
   const [managingBiz, setManagingBiz] = useState<ProfileItem | null>(null);
@@ -351,9 +352,24 @@ export default function ProfileExperience({
   ) => (
     <section className="py-2">
       {items.length === 0 ? (
-        <p className="py-4 text-center text-xs text-[#a8a29e]">
-          No {title.toLowerCase()} added yet.
-        </p>
+        <div className="flex flex-col items-center gap-4 py-8 text-center">
+          <p className="text-xs text-[#a8a29e]">
+            No {title.toLowerCase()} added yet.
+          </p>
+          <Link
+            href={`/?add=${kind}`}
+            className="maps-btn-primary inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full px-5 py-2 text-xs font-semibold shadow-md"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>
+              {kind === "place"
+                ? "Add Place"
+                : kind === "business"
+                ? "Add Business"
+                : "Register as a Guide"}
+            </span>
+          </Link>
+        </div>
       ) : (
         <ul className="space-y-3">
           {items.map((item) => {
@@ -468,61 +484,15 @@ export default function ProfileExperience({
 
   return (
     <main className="relative min-h-dvh w-full bg-black px-4 py-6 text-[#f5f5f4] sm:px-6">
-      {/* Top-left horizontal bar: Home + Profile sub-pages at the same level with equal spacing */}
-      <div className="fixed left-5 right-16 top-4 z-30 flex flex-wrap items-center gap-6">
+      {/* Top-left horizontal bar: Home on overview, Profile on sub-pages */}
+      <div className="fixed left-5 top-4 z-30 flex items-center gap-4">
         <Link
-          href="/"
+          href={section === "overview" ? "/" : "/profile"}
           className="inline-flex h-10 items-center gap-2 text-xs font-semibold text-[#f5f5f4] transition-opacity hover:opacity-80"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          <span>Home</span>
+          <span>{section === "overview" ? "Home" : "Profile"}</span>
         </Link>
-
-        {!loading && user && (
-          <nav aria-label="Profile pages" className="flex flex-wrap items-center gap-6">
-            {(
-              [
-                { id: "overview", href: "/profile", label: "Profile" },
-                {
-                  id: "places",
-                  href: "/profile/places",
-                  label: `Places (${places.length})`,
-                },
-                {
-                  id: "businesses",
-                  href: "/profile/businesses",
-                  label: `Businesses (${businesses.length})`,
-                },
-                {
-                  id: "guides",
-                  href: "/profile/guides",
-                  label: `Guides (${guides.length})`,
-                },
-                {
-                  id: "purchases",
-                  href: "/profile/purchases",
-                  label: `Purchases (${orders.length})`,
-                },
-              ] as const
-            ).map((navItem) => {
-              const isCurrent = section === navItem.id;
-              return (
-                <Link
-                  key={navItem.id}
-                  href={navItem.href}
-                  aria-current={isCurrent ? "page" : undefined}
-                  className={`inline-flex h-10 items-center text-xs transition-colors ${
-                    isCurrent
-                      ? "font-semibold text-[#f5f5f4]"
-                      : "font-medium text-[#a8a29e] hover:text-[#f5f5f4]"
-                  }`}
-                >
-                  {navItem.label}
-                </Link>
-              );
-            })}
-          </nav>
-        )}
       </div>
 
       {loading ? (
@@ -589,25 +559,114 @@ export default function ProfileExperience({
         <div className="mx-auto max-w-4xl space-y-5 pt-16">
           {/* Main content for the selected profile route */}
           <div className="space-y-5">
-            {section === "overview" && (
-              <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-white/20 bg-black/45 p-6 backdrop-blur-xl">
-                <div>
-                  <h1 className="text-xl font-bold text-[#f5f5f4]">
-                    {user.name}
-                  </h1>
-                  <p className="mt-0.5 text-sm text-[#d6d3d1]">{user.email}</p>
-                </div>
+            {section === "overview" && (() => {
+              const activeBlocks = [
+                places.length > 0
+                  ? {
+                      id: "places",
+                      href: "/profile/places",
+                      label: "Places",
+                      count: places.length,
+                    }
+                  : null,
+                businesses.length > 0
+                  ? {
+                      id: "businesses",
+                      href: "/profile/businesses",
+                      label: "Businesses",
+                      count: businesses.length,
+                    }
+                  : null,
+                guides.length > 0
+                  ? {
+                      id: "guides",
+                      href: "/profile/guides",
+                      label: "Guides",
+                      count: guides.length,
+                    }
+                  : null,
+                orders.length > 0
+                  ? {
+                      id: "purchases",
+                      href: "/profile/purchases",
+                      label: "Purchases",
+                      count: orders.length,
+                    }
+                  : null,
+              ].filter(
+                (
+                  item
+                ): item is {
+                  id: string;
+                  href: string;
+                  label: string;
+                  count: number;
+                } => item !== null
+              );
 
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="maps-btn-secondary inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold"
-                >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Sign Out</span>
-                </button>
-              </section>
-            )}
+              const hasEmptyContribution =
+                places.length === 0 ||
+                businesses.length === 0 ||
+                guides.length === 0;
+
+              return (
+                <div className="space-y-10">
+                  <section className="flex flex-wrap items-center justify-between gap-4 py-4">
+                    <div>
+                      <h1 className="text-xl font-bold text-[#f5f5f4]">
+                        {user.name}
+                      </h1>
+                      <p className="mt-0.5 text-sm text-[#d6d3d1]">
+                        {user.email}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="inline-flex min-h-10 cursor-pointer items-center gap-2 px-2 py-2 text-xs font-semibold text-[#f5f5f4] transition-opacity hover:opacity-75"
+                    >
+                      <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Sign Out</span>
+                    </button>
+                  </section>
+
+                  {activeBlocks.length > 0 && (
+                    <nav
+                      aria-label="Added items"
+                      className="grid grid-cols-1 gap-4 sm:auto-cols-fr sm:grid-flow-col"
+                    >
+                      {activeBlocks.map((block) => (
+                        <Link
+                          key={block.id}
+                          href={block.href}
+                          className="flex flex-col items-center justify-center rounded-2xl bg-white/[0.04] px-5 py-6 text-center transition-colors hover:bg-white/[0.08]"
+                        >
+                          <span className="text-lg font-bold text-[#f5f5f4]">
+                            {block.count}
+                          </span>
+                          <span className="mt-1 text-xs font-medium text-[#d6d3d1]">
+                            {block.label}
+                          </span>
+                        </Link>
+                      ))}
+                    </nav>
+                  )}
+
+                  {hasEmptyContribution && (
+                    <div className="flex justify-center pt-4">
+                      <Link
+                        href="/?add=choose"
+                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 px-2 py-1.5 text-xs font-semibold text-[#f5f5f4] transition-opacity hover:opacity-75"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Add</span>
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {section === "places" && renderSection("Places", places, "place")}
 
@@ -858,11 +917,61 @@ export default function ProfileExperience({
                     No purchases or bookings yet.
                   </p>
                 ) : (
-                  <ul className="space-y-2.5">
+                  <div className="space-y-4">
+                    <div className="flex justify-end">
+                      {confirmingClearHistory ? (
+                        <div className="flex flex-wrap items-center gap-3 text-xs">
+                          <span className="text-[#d6d3d1]">
+                            Clear your purchase history?
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            onClick={async () => {
+                              setIsMutating(true);
+                              try {
+                                const res = await fetch("/api/orders", {
+                                  method: "DELETE",
+                                });
+                                if (res.ok) {
+                                  setOrders([]);
+                                  setConfirmingClearHistory(false);
+                                }
+                              } finally {
+                                setIsMutating(false);
+                              }
+                            }}
+                            className="cursor-pointer font-semibold text-[#fca5a5] transition-opacity hover:opacity-80 disabled:opacity-50"
+                          >
+                            {isMutating ? "Clearing..." : "Clear"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            onClick={() => setConfirmingClearHistory(false)}
+                            className="cursor-pointer font-medium text-[#a8a29e] transition-colors hover:text-[#f5f5f4] disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isMutating}
+                          onClick={() => setConfirmingClearHistory(true)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[#a8a29e] transition-colors hover:text-[#f5f5f4] disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Clear History</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <ul className="space-y-2.5">
                     {orders.map((ord) => (
                       <li
                         key={ord.id}
-                        className="flex items-center justify-between gap-3 rounded-2xl border border-white/15 bg-white/[0.04] p-4 text-xs"
+                        className="flex items-center justify-between gap-3 py-3 text-xs"
                       >
                         <div>
                           <p className="text-sm font-semibold text-[#f5f5f4]">
@@ -882,7 +991,8 @@ export default function ProfileExperience({
                         </div>
                       </li>
                     ))}
-                  </ul>
+                    </ul>
+                  </div>
                 )}
               </section>
             )}

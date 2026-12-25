@@ -6,6 +6,11 @@ const PLACES_PATH = path.join(process.cwd(), "data", "user-places.json");
 const ENTRIES_PATH = path.join(process.cwd(), "data", "user-entries.json");
 const PRODUCTS_PATH = path.join(process.cwd(), "data", "business-products.json");
 const ORDERS_PATH = path.join(process.cwd(), "data", "orders.json");
+const ORDER_CLEARS_PATH = path.join(
+  process.cwd(),
+  "data",
+  "order-history-clears.json"
+);
 
 export interface UserEntry {
   id: string;
@@ -13,6 +18,7 @@ export interface UserEntry {
   businessType?: "accommodation" | "shop";
   name: string;
   description: string;
+  phone?: string;
   city?: string;
   state?: string;
   country?: string;
@@ -259,4 +265,35 @@ export async function appendOrder(order: OrderRecord): Promise<void> {
   existing.unshift(order);
   await mkdir(path.dirname(ORDERS_PATH), { recursive: true });
   await writeFile(ORDERS_PATH, JSON.stringify(existing, null, 2), "utf8");
+}
+
+export async function getOrderHistoryClearedAt(
+  buyerEmail: string
+): Promise<string | null> {
+  try {
+    const raw = await readFile(ORDER_CLEARS_PATH, "utf8");
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    return parsed[buyerEmail.toLowerCase()] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setOrderHistoryClearedAt(
+  buyerEmail: string,
+  clearedAt: string
+): Promise<void> {
+  let map: Record<string, string> = {};
+  try {
+    const raw = await readFile(ORDER_CLEARS_PATH, "utf8");
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      map = parsed as Record<string, string>;
+    }
+  } catch {
+    map = {};
+  }
+  map[buyerEmail.toLowerCase()] = clearedAt;
+  await mkdir(path.dirname(ORDER_CLEARS_PATH), { recursive: true });
+  await writeFile(ORDER_CLEARS_PATH, JSON.stringify(map, null, 2), "utf8");
 }

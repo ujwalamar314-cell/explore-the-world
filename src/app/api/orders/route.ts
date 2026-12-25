@@ -4,9 +4,15 @@ import { getSessionUser } from "@/lib/auth";
 import { getPool } from "@/lib/db";
 import {
   appendOrder,
+  getOrderHistoryClearedAt,
   readUserOrders,
+  setOrderHistoryClearedAt,
   type OrderRecord,
 } from "@/lib/userPlacesStore";
+
+interface ClearRow extends RowDataPacket {
+  cleared_at: string;
+}
 
 interface OrderRow extends RowDataPacket {
   id: number;
@@ -29,9 +35,20 @@ export async function GET() {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 
+  let clearedAt: string | null = null;
   let dbOrders: OrderRecord[] = [];
   try {
     const pool = getPool();
+    const [clearRows] = await pool
+      .query<ClearRow[]>(
+        `SELECT cleared_at FROM order_history_clears WHERE LOWER(buyer_email) = ? LIMIT 1`,
+        [session.email.toLowerCase()]
+      )
+      .catch(() => [[] as ClearRow[]]);
+    if (clearRows[0]?.cleared_at) {
+      clearedAt = clearRows[0].cleared_at;
+    }
+
     const [rows] = await pool.query<OrderRow[]>(
       `SELECT id, buyer_email, buyer_name, business_id, business_name, product_id, product_name, quantity, unit_price, total_price, status, created_at
        FROM orders
@@ -58,6 +75,11 @@ export async function GET() {
     // MySQL optional
   }
 
+  if (!clearedAt) {
+    clearedAt = await getOrderHistoryClearedAt(session.email);
+  }
+  const clearedAtMs = clearedAt ? new Date(clearedAt).getTime() : 0;
+
   const jsonOrders = await readUserOrders(session.email);
   const merged = [
     ...jsonOrders,
@@ -70,9 +92,42 @@ export async function GET() {
             jo.totalPrice === doItem.totalPrice
         )
     ),
-  ];
+  ].filter((o) =>
+    clearedAtMs > 0 ? new Date(o.createdAt).getTime() > clearedAtMs : true
+  );
 
   return NextResponse.json({ ok: true, orders: merged });
+}
+
+export async function DELETE() {
+  const session = await getSessionUser();
+  if (!session) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+
+  const clearedAt = new Date().toISOString();
+
+  try {
+    const pool = getPool();
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS order_history_clears (
+        buyer_email VARCHAR(255) NOT NULL PRIMARY KEY,
+        cleared_at VARCHAR(40) NOT NULL
+      ) ENGINE=InnoDB
+    `);
+    await pool.query(
+      `INSERT INTO order_history_clears (buyer_email, cleared_at)
+       VALUES (?, ?)
+       ON DUPLICATE KEY UPDATE cleared_at = VALUES(cleared_at)`,
+      [session.email.toLowerCase(), clearedAt]
+    );
+  } catch {
+    // Fallback to JSON store below
+  }
+
+  await setOrderHistoryClearedAt(session.email, clearedAt).catch(() => {});
+
+  return NextResponse.json({ ok: true, clearedAt });
 }
 
 export async function POST(request: NextRequest) {

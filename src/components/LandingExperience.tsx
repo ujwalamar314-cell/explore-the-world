@@ -7,6 +7,7 @@ import { ArrowLeft, Building2, Compass, MapPin, Plus, UserCheck } from "lucide-r
 import EarthScene from "./EarthScene";
 import AddPlaceExperience from "./AddPlaceExperience";
 import AddBusinessExperience from "./AddBusinessExperience";
+import RegisterGuideExperience from "./RegisterGuideExperience";
 
 type AddStep = "home" | "choose" | "place" | "business" | "guide";
 
@@ -26,10 +27,22 @@ export default function LandingExperience() {
     };
     mediaQuery.addEventListener("change", handleChange);
 
+    const requestedAdd = new URLSearchParams(window.location.search).get("add");
+
     fetch("/api/auth/session")
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { user?: { email?: string } | null } | null) => {
-        setIsSignedIn(Boolean(data?.user?.email));
+        const signedIn = Boolean(data?.user?.email);
+        setIsSignedIn(signedIn);
+        if (
+          signedIn &&
+          (requestedAdd === "choose" ||
+            requestedAdd === "place" ||
+            requestedAdd === "business" ||
+            requestedAdd === "guide")
+        ) {
+          setStep(requestedAdd);
+        }
       })
       .catch(() => {
         setIsSignedIn(false);
@@ -69,6 +82,10 @@ export default function LandingExperience() {
 
   if (step === "business") {
     return <AddBusinessExperience onBack={() => setStep("choose")} />;
+  }
+
+  if (step === "guide") {
+    return <RegisterGuideExperience onBack={() => setStep("choose")} />;
   }
 
   return (
@@ -145,28 +162,6 @@ export default function LandingExperience() {
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Back</span>
             </button>
-          </div>
-        )}
-
-        {step === "guide" && (
-          <div className="pointer-events-auto w-full max-w-md rounded-3xl border border-white/20 bg-black/45 p-6 text-center shadow-2xl backdrop-blur-xl sm:p-7">
-            <div className="mb-3 flex justify-start">
-              <button
-                type="button"
-                onClick={() => setStep("choose")}
-                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 px-1 py-1 text-xs font-medium text-[#d6d3d1] transition-colors hover:text-[#f5f5f4]"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Back</span>
-              </button>
-            </div>
-
-            <h2 className="text-xl font-bold tracking-tight text-[#f5f5f4]">
-              Register as a Guide
-            </h2>
-            <p className="mt-2 text-sm text-[#d6d3d1]">
-              Register as a local tour guide on this same page.
-            </p>
           </div>
         )}
       </main>
