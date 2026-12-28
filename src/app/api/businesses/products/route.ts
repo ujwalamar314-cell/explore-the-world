@@ -20,6 +20,40 @@ interface ProductRow extends RowDataPacket {
 
 const FREE_TIER_PRODUCT_LIMIT = 25;
 
+async function findOwnedBusiness(
+  businessId: string,
+  ownerEmail: string
+): Promise<{ id: string; dbUrl?: string } | null> {
+  const emailLower = ownerEmail.toLowerCase();
+  const entries = await readUserEntries();
+  const jsonMatch = entries.find(
+    (e) => e.id === businessId && e.ownerEmail.toLowerCase() === emailLower
+  );
+  if (jsonMatch) {
+    return { id: jsonMatch.id, dbUrl: jsonMatch.dbUrl };
+  }
+
+  if (businessId.startsWith("db-")) {
+    const numId = Number(businessId.slice(3));
+    if (Number.isFinite(numId)) {
+      try {
+        const pool = getPool();
+        const [rows] = await pool.query<RowDataPacket[]>(
+          `SELECT id FROM listings WHERE id = ? AND LOWER(host_contact) = ? AND category IN ('homestay', 'cultural_business') LIMIT 1`,
+          [numId, emailLower]
+        );
+        if (rows.length > 0) {
+          return { id: businessId };
+        }
+      } catch {
+        // MySQL optional
+      }
+    }
+  }
+
+  return null;
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const businessId = searchParams.get("businessId")?.trim() ?? "";
@@ -129,12 +163,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const entries = await readUserEntries();
-    const business = entries.find(
-      (e) =>
-        e.id === businessId &&
-        e.ownerEmail.toLowerCase() === session.email.toLowerCase()
-    );
+    const business = await findOwnedBusiness(businessId, session.email);
 
     if (!business) {
       return NextResponse.json(
@@ -177,8 +206,19 @@ export async function POST(request: NextRequest) {
     }
 
     // 2. Platform-managed storage (capped at 25 products per business on free tier)
-    const existingCount = (await readBusinessProducts(businessId)).length;
-    if (existingCount >= FREE_TIER_PRODUCT_LIMIT) {
+    let dbCount = 0;
+    try {
+      const pool = getPool();
+      const [countRows] = await pool.query<RowDataPacket[]>(
+        `SELECT COUNT(*) AS cnt FROM business_products WHERE business_id = ?`,
+        [businessId]
+      );
+      dbCount = Number(countRows[0]?.cnt ?? 0);
+    } catch {
+      // MySQL optional
+    }
+    const jsonCount = (await readBusinessProducts(businessId)).length;
+    if (Math.max(dbCount, jsonCount) >= FREE_TIER_PRODUCT_LIMIT) {
       return NextResponse.json(
         {
           ok: false,
@@ -188,6 +228,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    let dbSaved = false;
+    let jsonSaved = false;
+
     try {
       const pool = getPool();
       await pool.query(
@@ -195,19 +238,32 @@ export async function POST(request: NextRequest) {
          VALUES (?, ?, ?, ?, ?)`,
         [businessId, name, Number.isFinite(price) ? price : 0, description, imageUrl ?? null]
       );
+      dbSaved = true;
     } catch {
       // MySQL optional; JSON store below persists locally
     }
 
-    await appendBusinessProduct({
-      id: `prod-${Date.now()}`,
-      businessId,
-      name,
-      price: Number.isFinite(price) ? price : 0,
-      description,
-      imageUrl,
-      createdAt: new Date().toISOString(),
-    });
+    try {
+      await appendBusinessProduct({
+        id: `prod-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        businessId,
+        name,
+        price: Number.isFinite(price) ? price : 0,
+        description,
+        imageUrl,
+        createdAt: new Date().toISOString(),
+      });
+      jsonSaved = true;
+    } catch {
+      // Read-only filesystem in serverless production
+    }
+
+    if (!dbSaved && !jsonSaved) {
+      return NextResponse.json(
+        { ok: false, error: "Could not save product to database." },
+        { status: 500 }
+      );
+    }
 
     return NextResponse.json({ ok: true }, { status: 201 });
   } catch (err) {
@@ -259,12 +315,7 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const entries = await readUserEntries();
-    const business = entries.find(
-      (e) =>
-        e.id === businessId &&
-        e.ownerEmail.toLowerCase() === session.email.toLowerCase()
-    );
+    const business = await findOwnedBusiness(businessId, session.email);
     if (!business) {
       return NextResponse.json(
         { ok: false, error: "Business not found or unauthorized." },
@@ -332,7 +383,7 @@ export async function PATCH(request: NextRequest) {
       ...(price !== undefined && Number.isFinite(price) ? { price } : {}),
       ...(description !== undefined ? { description } : {}),
       ...(imageUrl !== undefined ? { imageUrl } : {}),
-    });
+    }).catch(() => false);
 
     return NextResponse.json({ ok: true });
   } catch {
@@ -360,12 +411,7 @@ export async function DELETE(request: NextRequest) {
     );
   }
 
-  const entries = await readUserEntries();
-  const business = entries.find(
-    (e) =>
-      e.id === businessId &&
-      e.ownerEmail.toLowerCase() === session.email.toLowerCase()
-  );
+  const business = await findOwnedBusiness(businessId, session.email);
   if (!business) {
     return NextResponse.json(
       { ok: false, error: "Business not found or unauthorized." },
@@ -398,6 +444,6 @@ export async function DELETE(request: NextRequest) {
     }
   }
 
-  await deleteBusinessProduct(productId, businessId);
+  await deleteBusinessProduct(productId, businessId).catch(() => false);
   return NextResponse.json({ ok: true });
 }

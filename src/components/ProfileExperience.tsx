@@ -323,17 +323,24 @@ export default function ProfileExperience({
       );
 
       let addedCount = 0;
+      let lastError: string | null = null;
       for (const row of rows) {
         const normalized: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(row)) {
           normalized[k.trim().toLowerCase()] = v;
         }
-        const rawName =
-          normalized["name"] ??
-          normalized["product name"] ??
-          normalized["product"] ??
-          normalized["title"] ??
-          "";
+        const nameKey = Object.keys(normalized).find(
+          (k) =>
+            k === "name" ||
+            k === "product name" ||
+            k === "product" ||
+            k === "title" ||
+            k === "item" ||
+            k === "item name" ||
+            k.includes("name") ||
+            k.includes("product")
+        );
+        const rawName = nameKey ? normalized[nameKey] : "";
         const name = String(rawName).trim();
         if (!name) continue;
 
@@ -352,9 +359,10 @@ export default function ProfileExperience({
             : Number(String(rawPrice).replace(/[^0-9.-]/g, ""));
         const price = Number.isFinite(cleanedPrice) ? cleanedPrice : 0;
 
-        const description = String(
-          normalized["description"] ?? normalized["desc"] ?? ""
-        ).trim();
+        const descKey = Object.keys(normalized).find(
+          (k) => k === "description" || k === "desc" || k.includes("desc")
+        );
+        const description = String(descKey ? normalized[descKey] : "").trim();
 
         const res = await fetch("/api/businesses/products", {
           method: "POST",
@@ -366,11 +374,18 @@ export default function ProfileExperience({
             description,
           }),
         });
-        if (res.ok) addedCount += 1;
+        if (res.ok) {
+          addedCount += 1;
+        } else {
+          const errData = (await res.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          if (errData.error) lastError = errData.error;
+        }
       }
 
       if (addedCount === 0) {
-        setProdMsg("No valid rows found in Excel file.");
+        setProdMsg(lastError ?? "No valid rows found in Excel file.");
       } else {
         setProdMsg(`Imported ${addedCount} product(s) from Excel.`);
         await loadProductsForBiz(managingBiz.id);

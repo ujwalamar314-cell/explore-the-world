@@ -382,17 +382,24 @@ export default function AddBusinessExperience({
       );
 
       let addedCount = 0;
+      let lastError: string | null = null;
       for (const row of rows) {
         const normalized: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(row)) {
           normalized[k.trim().toLowerCase()] = v;
         }
-        const rawName =
-          normalized["name"] ??
-          normalized["product name"] ??
-          normalized["product"] ??
-          normalized["title"] ??
-          "";
+        const nameKey = Object.keys(normalized).find(
+          (k) =>
+            k === "name" ||
+            k === "product name" ||
+            k === "product" ||
+            k === "title" ||
+            k === "item" ||
+            k === "item name" ||
+            k.includes("name") ||
+            k.includes("product")
+        );
+        const rawName = nameKey ? normalized[nameKey] : "";
         const name = String(rawName).trim();
         if (!name) continue;
 
@@ -410,9 +417,11 @@ export default function AddBusinessExperience({
             ? rawPrice
             : Number(String(rawPrice).replace(/[^0-9.-]/g, ""));
         const price = Number.isFinite(cleanedPrice) ? cleanedPrice : 0;
-        const description = String(
-          normalized["description"] ?? normalized["desc"] ?? ""
-        ).trim();
+
+        const descKey = Object.keys(normalized).find(
+          (k) => k === "description" || k === "desc" || k.includes("desc")
+        );
+        const description = String(descKey ? normalized[descKey] : "").trim();
 
         const res = await fetch("/api/businesses/products", {
           method: "POST",
@@ -424,12 +433,20 @@ export default function AddBusinessExperience({
             description,
           }),
         });
-        if (res.ok) addedCount += 1;
+        if (res.ok) {
+          addedCount += 1;
+        } else {
+          const errData = (await res.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          if (errData.error) lastError = errData.error;
+        }
       }
 
       if (addedCount === 0) {
         setProductStatus(
-          "No valid rows found. Ensure columns are: name, price, description."
+          lastError ??
+            "No valid rows found. Ensure columns are: name, price, description."
         );
       } else {
         setProductStatus(`Imported ${addedCount} item(s) from Excel.`);
